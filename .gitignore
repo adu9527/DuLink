@@ -1,0 +1,30 @@
+# 本地设计资料与协作规则
+/[Dd][Oo][Cc]/
+/[Dd][Oo][Cc][Ss]/
+**/[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
+
+# Gradle / Android 构建产物与缓存
+.gradle/
+.kotlin/
+**/build/
+/local.properties
+/captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.hprof
+*.log
+
+# IDE / 本机配置
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*

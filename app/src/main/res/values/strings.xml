@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">DuLink</string>
+    <string name="home">主页</string>
+    <string name="settings">设置</string>
+    <string name="not_connected">未连接</string>
+    <string name="waiting_connection">等待连接</string>
+    <string name="pending_connection">待连接</string>
+    <string name="connected">已连接</string>
+    <string name="scan_devices">扫描新设备</string>
+    <string name="quick_actions">快捷操作</string>
+    <string name="ota">OTA</string>
+    <string name="ble">BLE</string>
+    <string name="spp">SPP</string>
+    <string name="ota_caption">固件升级</string>
+    <string name="ble_caption">GATT 调试</string>
+    <string name="spp_caption">串口指令</string>
+    <string name="ota_notice">OTA 功能将在后续版本提供</string>
+    <string name="understood">知道了</string>
+    <string name="back">返回</string>
+    <string name="select_device">选择设备</string>
+    <string name="ble_devices">BLE 广播设备</string>
+    <string name="classic_devices">经典蓝牙设备（SPP）</string>
+    <string name="scan_pending">设备发现正在开发中。工程基线尚未启用蓝牙扫描，不会请求蓝牙权限或展示模拟设备。</string>
+    <string name="ble_pending">尚未建立 BLE 调试连接。GATT 服务浏览、读写与通知订阅将在后续开发中接入。</string>
+    <string name="spp_pending">尚未建立 SPP 调试连接。RFCOMM 通道与收发终端将在后续开发中接入。</string>
+    <string name="choose_device">选择连接设备</string>
+    <string name="about">关于 DuLink</string>
+    <string name="about_body">面向蓝牙音频固件开发者的本地调试工具。
+\n当前为工程基线，蓝牙通信、指令集与序列执行尚未实现。</string>
+    <string name="version">版本 %1$s</string>
+    <string name="switch_device">切换设备</string>
+    <string name="disconnect">断开 DuLink 调试通道</string>
+    <string name="connection_actions">连接操作</string>
+    <string name="cancel">取消</string>
+    <string name="device_name">设备名称</string>
+</resources>
