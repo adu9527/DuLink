@@ -1,21 +1,38 @@
 package com.dulink.app
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.core.net.toUri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -26,42 +43,93 @@ import com.dulink.R
 import com.dulink.core.data.ConnectionRepository
 import com.dulink.designsystem.*
 import com.dulink.feature.home.*
+import com.dulink.feature.debug.*
+import com.dulink.core.model.TransportType
 import kotlinx.serialization.Serializable
+import androidx.compose.ui.platform.LocalContext
+import com.dulink.feature.commands.*
+import com.dulink.feature.settings.SettingsScreen
 
 @Serializable
 private data object Root : NavKey
 @Serializable
-private data object Scan : NavKey
+private data class Scan(val classic: Boolean = true, val pairingOnly: Boolean = true) : NavKey
+@Serializable
+private data class DeviceDetail(val address: String? = null, val name: String? = null, val ble: Boolean = false) : NavKey
 @Serializable
 private data object Ble : NavKey
 @Serializable
 private data object Spp : NavKey
+@Serializable
+private data class Commands(val source: String? = null) : NavKey
+@Serializable
+private data class TestHub(val transport: String) : NavKey
+@Serializable
+private data class TestRun(val setId: String, val transport: String) : NavKey
 
 @Composable
 fun DuLinkApp(repository: ConnectionRepository) {
+    val context = LocalContext.current
+    val application = LocalContext.current.applicationContext as DuLinkApplication
+    val commandsViewModel: CommandsViewModel = viewModel(factory = CommandsViewModel.factory(application))
     val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.factory(repository))
+    val debugViewModel: DebugViewModel = viewModel(factory = DebugViewModel.factory(repository))
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { repository.refreshEnvironment() }
     val connection by homeViewModel.connection.collectAsStateWithLifecycle()
     val backStack = rememberNavBackStack(Root)
     var settingsSelected by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(backStack.lastOrNull(), settingsSelected) {
+        val page = if (settingsSelected && backStack.lastOrNull() == Root) "设置" else (backStack.lastOrNull()?.toString() ?: "主页")
+        application.systemLogger.user("界面", "进入页面", mapOf("page" to page))
+    }
     var otaVisible by rememberSaveable { mutableStateOf(false) }
     var deviceNameVisible by rememberSaveable { mutableStateOf(false) }
     var connectionActionsVisible by rememberSaveable { mutableStateOf(false) }
-    val openScan = { backStack.add(Scan); Unit }
+    var switchDeviceVisible by rememberSaveable { mutableStateOf(false) }
+    var systemAction by rememberSaveable { mutableStateOf<String?>(null) }
+    var systemActionAddress by rememberSaveable { mutableStateOf<String?>(null) }
+    var systemActionName by rememberSaveable { mutableStateOf<String?>(null) }
+    var permissionNotice by rememberSaveable { mutableStateOf(false) }
+    var permissionRequested by rememberSaveable { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        repository.refreshEnvironment()
+        permissionNotice = !granted
+    }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 31 && context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED && !permissionRequested) {
+            permissionRequested = true
+            permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+    }
+    val openScan = { backStack.add(Scan(classic = true)); Unit }
+    BackHandler(backStack.lastOrNull() == Root && settingsSelected) { settingsSelected = false }
 
     Surface(Modifier.fillMaxSize(), color = DlColor.Page) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-            Box(Modifier.weight(1f)) {
+            Box(Modifier.weight(1f).background(DlColor.Card).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
                 NavDisplay(
+                    modifier = Modifier.fillMaxSize(),
+                    sizeTransform = null,
                     backStack = backStack,
+                    transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                    popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                    predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
                     onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
                     entryProvider = entryProvider {
                         entry<Root> {
+                            Column(Modifier.fillMaxSize().background(DlColor.Page)) {
+                            Box(Modifier.weight(1f)) {
                             if (settingsSelected) {
-                                SettingsScreen()
+                                 SettingsScreen(application.preferences, application.systemLogger) { backStack.add(Commands()) }
                             } else {
                                 HomeScreen(
                                     connection = connection,
                                     onScan = openScan,
+                                    onConnect = {
+                                        connection.homeEndpoint?.let { endpoint ->
+                                            backStack.add(DeviceDetail(endpoint.address, endpoint.displayName, endpoint.type == TransportType.BLE))
+                                        }
+                                    },
                                     onConnectionActions = { connectionActionsVisible = true },
                                     onDeviceName = { deviceNameVisible = true },
                                     onFeature = { feature ->
@@ -73,108 +141,278 @@ fun DuLinkApp(repository: ConnectionRepository) {
                                     },
                                 )
                             }
+                            }
+                            BottomBar(settingsSelected) { settingsSelected = it }
+                            }
                         }
-                        entry<Scan> {
-                            FeaturePage(R.string.select_device, { backStack.removeLastOrNull() }) {
-                                Text(stringResource(R.string.ble_devices), style = MaterialTheme.typography.titleMedium)
-                                Text(stringResource(R.string.classic_devices), style = MaterialTheme.typography.titleMedium)
-                                Text(stringResource(R.string.scan_pending))
+                        entry<Scan> { key ->
+                            ScanScreen(debugViewModel, { backStack.removeLastOrNull() }, initialClassic = key.classic, pairingOnly = key.pairingOnly, onPaired = {
+                                backStack.removeLastOrNull(); backStack.add(DeviceDetail())
+                            }) { type ->
+                                backStack.removeLastOrNull()
+                                val destination = if (type == TransportType.BLE) Ble else Spp
+                                if (backStack.lastOrNull() != destination) backStack.add(destination)
                             }
                         }
                         entry<Ble> {
-                            FeaturePage(R.string.ble, { backStack.removeLastOrNull() }) {
-                                Text(stringResource(R.string.ble_pending))
-                                Button(onClick = openScan) { Text(stringResource(R.string.choose_device)) }
-                            }
+                            if (connection.ble is com.dulink.core.model.LinkState.Ready) {
+                                WorkbenchScreen(
+                                    debugViewModel,
+                                    TransportType.BLE,
+                                    { backStack.removeLastOrNull() },
+                                    { backStack.add(Scan(classic = false, pairingOnly = false)) },
+                                    { backStack.add(Commands("BLE")) },
+                                    onTest = { backStack.add(TestHub(TransportType.BLE.name)) },
+                                )
+                            } else ScanScreen(debugViewModel, { backStack.removeLastOrNull() }, initialClassic = false) { type -> if (type == TransportType.CLASSIC_SPP) { backStack.removeLastOrNull(); backStack.add(Spp) } }
                         }
                         entry<Spp> {
-                            FeaturePage(R.string.spp, { backStack.removeLastOrNull() }) {
-                                Text(stringResource(R.string.spp_pending))
-                                Button(onClick = openScan) { Text(stringResource(R.string.choose_device)) }
+                            if (connection.spp is com.dulink.core.model.LinkState.Ready) {
+                                WorkbenchScreen(
+                                    debugViewModel,
+                                    TransportType.CLASSIC_SPP,
+                                    { backStack.removeLastOrNull() },
+                                    { backStack.add(Scan(classic = true, pairingOnly = false)) },
+                                    { backStack.add(Commands("SPP")) },
+                                    onTest = { backStack.add(TestHub(TransportType.CLASSIC_SPP.name)) },
+                                )
+                            } else ScanScreen(debugViewModel, { backStack.removeLastOrNull() }, initialClassic = true) { type -> if (type == TransportType.BLE) { backStack.removeLastOrNull(); backStack.add(Ble) } }
+                        }
+                        entry<DeviceDetail> { key ->
+                            val target = key.address?.let { com.dulink.core.model.TransportEndpoint(if (key.ble) TransportType.BLE else TransportType.CLASSIC_SPP, it, key.name) }
+                            PairedDeviceScreen(debugViewModel, { backStack.removeLastOrNull() }, { backStack.add(Ble) }, { backStack.add(Spp) }, target) { endpoint, unpair ->
+                                systemActionAddress = endpoint.address
+                                systemActionName = endpoint.displayName
+                                repository.disconnectDevice(endpoint.address)
+                                systemAction = if (unpair) "unpair" else "disconnect"
                             }
+                        }
+                        entry<Commands> { key ->
+                            CommandsScreen(
+                                commandsViewModel,
+                                when (key.source) { "BLE" -> TransportType.BLE; "SPP" -> TransportType.CLASSIC_SPP; else -> null },
+                                { backStack.removeLastOrNull() },
+                                onTest = { setId ->
+                                    val type = when {
+                                        connection.spp is com.dulink.core.model.LinkState.Ready -> TransportType.CLASSIC_SPP
+                                        connection.ble is com.dulink.core.model.LinkState.Ready -> TransportType.BLE
+                                        else -> TransportType.CLASSIC_SPP
+                                    }
+                                    backStack.add(TestRun(setId, type.name))
+                                },
+                            )
+                        }
+                        entry<TestHub> { key ->
+                            val transport = runCatching { TransportType.valueOf(key.transport) }.getOrDefault(TransportType.CLASSIC_SPP)
+                            CommandTestHubScreen(
+                                commandsViewModel,
+                                transport,
+                                { backStack.removeLastOrNull() },
+                                { setId -> backStack.add(TestRun(setId, transport.name)) },
+                                { backStack.add(Commands()) },
+                            )
+                        }
+                        entry<TestRun> { key ->
+                            val transport = runCatching { TransportType.valueOf(key.transport) }.getOrDefault(TransportType.CLASSIC_SPP)
+                            CommandTestScreen(
+                                commandsViewModel,
+                                transport,
+                                key.setId,
+                                { backStack.removeLastOrNull() },
+                                {
+                                    backStack.removeLastOrNull()
+                                    backStack.add(TestHub(transport.name))
+                                },
+                            )
                         }
                     },
                 )
             }
-            if (backStack.lastOrNull() == Root) {
-                BottomBar(settingsSelected) { settingsSelected = it }
-            } else {
-                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
-            }
         }
     }
     if (connectionActionsVisible) {
-        AlertDialog(
-            onDismissRequest = { connectionActionsVisible = false },
-            title = { Text(stringResource(R.string.connection_actions)) },
+        DlAlertDialog(
+            title = stringResource(R.string.connection_actions),
+            onDismiss = { connectionActionsVisible = false },
+            confirmLabel = stringResource(R.string.cancel),
+            onConfirm = { connectionActionsVisible = false },
+            dismissLabel = null,
             text = {
-                Column {
-                    TextButton(onClick = { connectionActionsVisible = false; openScan() }) {
-                        Text(stringResource(R.string.switch_device))
+                connection.homeEndpoint?.let { endpoint ->
+                    Column(Modifier.padding(bottom = 6.dp)) {
+                        Text(endpoint.displayName?.takeIf { it.isNotBlank() } ?: "名称未获取", style = DlType.RowTitle)
+                        Text(endpoint.address, style = DlType.MonoSmall)
                     }
-                    // 平台连接尚未接入；不提供伪造状态的断开动作。
-                    TextButton(onClick = {}, enabled = false) { Text(stringResource(R.string.disconnect)) }
+                }
+                DialogAction(SwapGlyph, stringResource(R.string.switch_device)) {
+                    connectionActionsVisible = false
+                    switchDeviceVisible = true
+                }
+                DialogAction(PowerGlyph, "断开设备", enabled = connection.homeEndpoint != null) {
+                    connection.homeEndpoint?.let { endpoint ->
+                        systemActionAddress = endpoint.address
+                        systemActionName = endpoint.displayName
+                        repository.disconnectDevice(endpoint.address)
+                        systemAction = "disconnect"
+                    }
+                    connectionActionsVisible = false
+                }
+                DialogAction(ClearGlyph, "断开并清除配对", danger = true, enabled = connection.homeEndpoint != null) {
+                    connection.homeEndpoint?.let { endpoint ->
+                        systemActionAddress = endpoint.address
+                        systemActionName = endpoint.displayName
+                        repository.disconnectDevice(endpoint.address)
+                        systemAction = "unpair"
+                    }
+                    connectionActionsVisible = false
+                }
+                DialogAction(
+                    PowerGlyph,
+                    stringResource(R.string.disconnect),
+                    danger = true,
+                    enabled = connection.ble != com.dulink.core.model.LinkState.Disconnected || connection.spp != com.dulink.core.model.LinkState.Disconnected,
+                ) { repository.disconnectAll(); connectionActionsVisible = false }
+            },
+        )
+    }
+    if (switchDeviceVisible) {
+        DlAlertDialog(
+            title = "切换设备",
+            onDismiss = { switchDeviceVisible = false },
+            confirmLabel = stringResource(R.string.cancel),
+            onConfirm = { switchDeviceVisible = false },
+            dismissLabel = null,
+            text = {
+                if (connection.classicConnectedEndpoints.isEmpty()) {
+                    Text("暂无经典蓝牙已连接设备，可扫描并选择其他设备。", style = DlType.BodySecondary)
+                }
+                connection.classicConnectedEndpoints.forEach { endpoint ->
+                    val current = connection.systemHomeEndpoint?.address == endpoint.address
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button) { repository.selectSystemHome(endpoint.address); switchDeviceVisible = false }
+                            .heightIn(min = 54.dp).padding(horizontal = 6.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(endpoint.displayName?.takeIf { it.isNotBlank() } ?: "名称未获取", style = DlType.RowTitle, maxLines = 1)
+                            Text(endpoint.address, style = DlType.MonoSmall)
+                        }
+                        if (current) DlTag("当前显示", tone = DlTone.Accent)
+                    }
+                }
+                DialogAction(SearchGlyph, "扫描 / 选择其他设备") {
+                    switchDeviceVisible = false
+                    openScan()
                 }
             },
-            confirmButton = { TextButton(onClick = { connectionActionsVisible = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+    if (systemAction != null) {
+        DlAlertDialog(
+            title = if (systemAction == "unpair") "断开并清除配对" else "断开设备",
+            onDismiss = { systemAction = null },
+            confirmLabel = "打开系统蓝牙设置",
+            onConfirm = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                    .onSuccess { systemAction = null }
+                    .onFailure { android.widget.Toast.makeText(context, "无法打开设置，请手动进入手机蓝牙设置", android.widget.Toast.LENGTH_LONG).show() }
+            },
+            dismissLabel = "关闭",
+            text = {
+                systemActionName?.let { Text(it, style = DlType.RowTitle) }
+                Text(if (systemAction == "unpair") "请前往系统蓝牙设置取消配对。" else "请前往系统蓝牙设置断开设备。", style = DlType.BodySecondary)
+                Text("系统配对与音频连接不等同于 DuLink 调试通道。", style = DlType.Caption)
+            },
+        )
+    }
+    if (permissionNotice) {
+        DlAlertDialog(
+            title = "需要附近设备权限",
+            onDismiss = { permissionNotice = false },
+            confirmLabel = "应用设置",
+            onConfirm = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }
+                permissionNotice = false
+            },
+            dismissLabel = "暂不",
+            text = { Text("允许附近设备权限后，主页才能读取手机当前已连接的蓝牙设备。可在应用设置中开启，返回后自动同步。", style = DlType.BodySecondary) },
         )
     }
     if (otaVisible) {
-        AlertDialog(
-            onDismissRequest = { otaVisible = false },
-            title = { Text(stringResource(R.string.ota)) },
-            text = { Text(stringResource(R.string.ota_notice)) },
-            confirmButton = { TextButton(onClick = { otaVisible = false }) { Text(stringResource(R.string.understood)) } },
+        DlAlertDialog(
+            title = stringResource(R.string.ota),
+            onDismiss = { otaVisible = false },
+            confirmLabel = stringResource(R.string.understood),
+            onConfirm = { otaVisible = false },
+            dismissLabel = null,
+            text = { Text(stringResource(R.string.ota_notice), style = DlType.BodySecondary) },
         )
     }
     if (deviceNameVisible) {
-        AlertDialog(
-            onDismissRequest = { deviceNameVisible = false },
-            title = { Text(stringResource(R.string.device_name)) },
-            text = { Text(connection.selectedEndpoint?.displayName ?: connection.selectedEndpoint?.address.orEmpty()) },
-            confirmButton = { TextButton(onClick = { deviceNameVisible = false }) { Text(stringResource(R.string.understood)) } },
+        DlAlertDialog(
+            title = stringResource(R.string.device_name),
+            onDismiss = { deviceNameVisible = false },
+            confirmLabel = stringResource(R.string.understood),
+            onConfirm = { deviceNameVisible = false },
+            dismissLabel = null,
+            text = {
+                Text(connection.homeEndpoint?.displayName ?: connection.homeEndpoint?.address ?: "未连接", style = DlType.RowTitle)
+                connection.homeEndpoint?.let { Text(it.address, style = DlType.MonoSmall) }
+            },
+        )
+    }
+}
+
+/** 弹窗内的操作行：图标 + 15sp 标题，危险动作用错误色。 */
+@Composable
+private fun DialogAction(
+    icon: ImageVector,
+    label: String,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .heightIn(min = 48.dp).padding(horizontal = 6.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon, null, Modifier.size(18.dp),
+            tint = when {
+                !enabled -> DlColor.TextDisabled
+                danger -> DlColor.Error
+                else -> DlColor.TextSecondary
+            },
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            label,
+            style = DlType.RowTitle.copy(color = when { !enabled -> DlColor.TextDisabled; danger -> DlColor.Error; else -> DlColor.TextPrimary }),
         )
     }
 }
 
 @Composable
 private fun BottomBar(settingsSelected: Boolean, onSelect: (Boolean) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(DlColor.Card).windowInsetsPadding(WindowInsets.navigationBars)) {
+    Column(Modifier.fillMaxWidth().background(DlColor.Card)) {
         HorizontalDivider(thickness = .5.dp, color = DlColor.Divider)
         Row(Modifier.fillMaxWidth().height(DlDimen.NavHeight)) {
             listOf(false, true).forEach { settings ->
-                val color = if (settingsSelected == settings) DlColor.Accent else DlColor.TextDisabled
+                val selected = settingsSelected == settings
+                val color by animateColorAsState(if (selected) DlColor.Accent else DlColor.TextTertiary, tween(160), label = "navColor")
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { onSelect(settings) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(if (settings) Icons.Default.Settings else Icons.Default.Home, null, tint = color, modifier = Modifier.size(22.dp))
+                    Icon(if (settings) SettingsGlyph else HomeGlyph, null, tint = color, modifier = Modifier.size(21.dp))
                     Spacer(Modifier.height(4.dp))
                     Text(stringResource(if (settings) R.string.settings else R.string.home), style = DlType.NavLabel.copy(color = color))
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SettingsScreen() {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Text(stringResource(R.string.settings), style = MaterialTheme.typography.headlineMedium)
-        Text(stringResource(R.string.about), style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.about_body))
-        Text(stringResource(R.string.version, BuildConfig.VERSION_NAME))
-    }
-}
-
-@Composable
-private fun FeaturePage(title: Int, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
-            Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
-        }
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
     }
 }

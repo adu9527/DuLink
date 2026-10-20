@@ -1,0 +1,538 @@
+@file:Suppress("DEPRECATION")
+@file:android.annotation.SuppressLint("MissingPermission")
+
+package com.dulink.core.bluetooth
+
+import android.Manifest
+import android.bluetooth.*
+import android.bluetooth.le.*
+import android.content.*
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.os.Build
+import android.os.SystemClock
+import com.dulink.core.model.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+
+/** 唯一平台对象所有者。所有公开动作由应用级仓库调用；不自动重连。 */
+class BluetoothBackend(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
+    private val mutableEnvironment = MutableStateFlow(BluetoothEnvironment())
+    val environment = mutableEnvironment.asStateFlow()
+    private val mutableSnapshot = MutableStateFlow(ConnectionSnapshot())
+    val snapshot = mutableSnapshot.asStateFlow()
+    private val systemConnections = SystemConnectionMonitor(context, scope) { endpoints ->
+        mutableSnapshot.update { it.withSystemConnections(endpoints) }
+    }
+    private val mutableDiscovery = MutableStateFlow(DiscoveryState())
+    val discovery = mutableDiscovery.asStateFlow()
+    private val mutableGatt = MutableStateFlow(GattState())
+    val gattState = mutableGatt.asStateFlow()
+    private val window = EventWindow()
+    private val mutableLogs = MutableStateFlow(LogWindow())
+    val logs = mutableLogs.asStateFlow()
+    private val eventListeners = mutableSetOf<(DebugEvent) -> Unit>()
+    private val sequence = AtomicLong()
+    private var generation = 0L
+    private var scanCallback: ScanCallback? = null
+    private var scanner: BluetoothLeScanner? = null
+    private var scanTimeout: Job? = null
+    private val scanLease = ScanLease()
+    private var classicReceiver: BroadcastReceiver? = null
+    private var pairingTimeout: Job? = null
+    @Volatile private var ble: BleSession? = null
+    @Volatile private var spp: SppSession? = null
+
+    private class BleSession(val id: Long, val endpoint: TransportEndpoint) {
+        var gatt: BluetoothGatt? = null
+        lateinit var queue: GattOperationQueue
+        val connected = CompletableDeferred<Unit>()
+        var job: Job? = null
+        val subscriptions = mutableMapOf<GattPath, String>()
+    }
+    private class SppSession(val id: Long, val endpoint: TransportEndpoint) {
+        @Volatile var socket: BluetoothSocket? = null
+        var job: Job? = null
+        val writes = kotlinx.coroutines.sync.Mutex()
+    }
+
+    init {
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
+            addAction(LocationManager.MODE_CHANGED_ACTION)
+            addAction(BluetoothDevice.ACTION_NAME_CHANGED)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+            if (Build.VERSION.SDK_INT >= 29) addAction(BluetoothHearingAid.ACTION_CONNECTION_STATE_CHANGED)
+            if (Build.VERSION.SDK_INT >= 33) addAction(BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == BluetoothDevice.ACTION_ACL_CONNECTED || intent?.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) {
+                    val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) else intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                    if (device != null) systemConnections.onAcl(device, intent.action == BluetoothDevice.ACTION_ACL_CONNECTED,
+                        if (Build.VERSION.SDK_INT >= 33) intent.getIntExtra(BluetoothDevice.EXTRA_TRANSPORT, BluetoothDevice.TRANSPORT_AUTO) else BluetoothDevice.TRANSPORT_AUTO)
+                    return
+                }
+                if (intent?.action in listOf(BluetoothDevice.ACTION_NAME_CHANGED, BluetoothDevice.ACTION_BOND_STATE_CHANGED)) {
+                    val device = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) else intent?.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                    if (device != null) runCatching {
+                        val name = device.name
+                        mutableSnapshot.update { state -> state.copy(
+                            pairedEndpoint = state.pairedEndpoint?.let { if (it.address == device.address) {
+                                if (device.bondState == BluetoothDevice.BOND_BONDED) it.copy(displayName = name) else null
+                            } else it },
+                            selectedEndpoint = state.selectedEndpoint?.let { if (it.address == device.address) {
+                                if (intent?.action == BluetoothDevice.ACTION_BOND_STATE_CHANGED && device.bondState == BluetoothDevice.BOND_NONE) null else it.copy(displayName = name)
+                            } else it },
+                        ) }
+                        systemConnections.refresh()
+                        mutableDiscovery.update { state -> state.copy(
+                            classicNearby = state.classicNearby.filter { it.endpoint.address != device.address || supportsClassicDiscovery(device.type) }.map { if (it.endpoint.address == device.address) it.copy(endpoint = it.endpoint.copy(displayName = name ?: it.endpoint.displayName), bonded = device.bondState == BluetoothDevice.BOND_BONDED) else it },
+                            classic = adapter?.bondedDevices.orEmpty().filter { supportsClassicDiscovery(it.type) }.map { TransportEndpoint(TransportType.CLASSIC_SPP, it.address, it.name) },
+                            blePaired = adapter?.bondedDevices.orEmpty().filter { it.type == BluetoothDevice.DEVICE_TYPE_LE || it.type == BluetoothDevice.DEVICE_TYPE_DUAL }.map { TransportEndpoint(TransportType.BLE, it.address, it.name) },
+                        ) }
+                        if (mutableDiscovery.value.pairingAddress == device.address && device.bondState != BluetoothDevice.BOND_BONDING) {
+                            pairingTimeout?.cancel()
+                            mutableDiscovery.update { it.copy(pairingAddress = null, message = if (device.bondState == BluetoothDevice.BOND_BONDED) "配对成功" else "配对未完成，可重试") }
+                            if (device.bondState == BluetoothDevice.BOND_BONDED) mutableSnapshot.update { it.copy(pairedEndpoint = TransportEndpoint(TransportType.CLASSIC_SPP, device.address, name)) }
+                        }
+                    }
+                } else refreshEnvironment()
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        else context.registerReceiver(receiver, filter)
+        refreshEnvironment()
+        scope.launch { while (isActive) { delay(100); mutableLogs.value = window.snapshot() } }
+    }
+
+    private fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    fun refreshEnvironment() {
+        val connect = Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT)
+        val scan = if (Build.VERSION.SDK_INT >= 31) granted(Manifest.permission.BLUETOOTH_SCAN) else granted(Manifest.permission.ACCESS_FINE_LOCATION)
+        val enabled = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
+        val location = if (Build.VERSION.SDK_INT >= 31) true else context.getSystemService(LocationManager::class.java).let {
+            it.isProviderEnabled(LocationManager.GPS_PROVIDER) || it.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        }
+        mutableEnvironment.value = BluetoothEnvironment(adapter != null, enabled, scan, connect, location)
+        if (connect && enabled) runCatching {
+            val bonded = adapter?.bondedDevices.orEmpty()
+            mutableDiscovery.update { state -> state.copy(
+                classic = bonded.filter { supportsClassicDiscovery(it.type) }.map { TransportEndpoint(TransportType.CLASSIC_SPP, it.address, it.name) }.sortedBy { it.displayName ?: it.address },
+                blePaired = bonded.filter { it.type == BluetoothDevice.DEVICE_TYPE_LE || it.type == BluetoothDevice.DEVICE_TYPE_DUAL }.map { TransportEndpoint(TransportType.BLE, it.address, it.name) }.sortedBy { it.displayName ?: it.address },
+            ) }
+        }
+        systemConnections.refresh(connect && enabled)
+        if (!connect || !enabled) {
+            stopScan(); disconnectAll(); pairingTimeout?.cancel()
+            mutableDiscovery.update { it.copy(pairingAddress = null, classic = emptyList(), blePaired = emptyList()) }
+            mutableSnapshot.update { it.copy(pairedEndpoint = null) }
+        }
+        else if (!scan || !location) stopScan()
+    }
+
+    fun startScan(reset: Boolean = true) {
+        refreshEnvironment()
+        val env = environment.value
+        if (!env.supported || !env.enabled || !env.scanPermission || !env.connectPermission || !env.locationEnabled) {
+            mutableDiscovery.update { it.copy(message = "请先授予权限、开启蓝牙；旧版 Android 还需开启位置服务") }; return
+        }
+        stopScan()
+        val currentScanner = adapter?.bluetoothLeScanner ?: return
+        val lease = scanLease.start() ?: return
+        val callback = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) { val self = this; scope.launch {
+                if (scanCallback !== self || !scanLease.accepts(lease)) return@launch
+                val raw = result.scanRecord?.bytes?.copyOf() ?: byteArrayOf()
+                val endpoint = TransportEndpoint(TransportType.BLE, result.device.address, result.scanRecord?.deviceName)
+                val device = ScanDevice(endpoint, result.rssi, raw, parseAdvertisement(raw))
+                mutableDiscovery.update { state ->
+                    val index = state.devices.indexOfFirst { it.endpoint.address == endpoint.address }
+                    val devices = if (index >= 0) state.devices.toMutableList().also { it[index] = device }
+                    else (state.devices + device).takeLast(1000)
+                    state.copy(devices = devices)
+                }
+            } }
+            override fun onScanFailed(errorCode: Int) { val self = this; scope.launch {
+                if (scanCallback !== self) return@launch
+                stopScan(); mutableDiscovery.update { it.copy(message = "BLE 扫描失败，平台状态码 $errorCode") }
+            } }
+        }
+        scanCallback = callback; scanner = currentScanner
+        mutableDiscovery.update { it.copy(scanning = true, devices = if (reset) emptyList() else it.devices.map { device -> device.copy(seenThisRound = false) }, message = "扫描中，30 秒后自动停止") }
+        runCatching { currentScanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback) }
+            .onFailure { stopScan(); mutableDiscovery.update { state -> state.copy(message = "扫描失败：${it.message}") } }
+        if (scanLease.accepts(lease)) scanTimeout = scope.launch { delay(30_000); if (scanLease.accepts(lease)) { stopScan(); mutableDiscovery.update { it.copy(message = "扫描已结束，可重新扫描") } } }
+    }
+
+    fun stopScan() {
+        val receiver = classicReceiver; classicReceiver = null
+        if (receiver != null) {
+            runCatching { adapter?.cancelDiscovery() }
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+        val callback = scanCallback; scanCallback = null
+        scanLease.stop()
+        scanTimeout?.cancel(); scanTimeout = null
+        if (callback != null) runCatching { scanner?.stopScan(callback) }
+        scanner = null
+        mutableDiscovery.update { it.copy(scanning = false, classicScanning = false) }
+    }
+
+    fun loadClassic() {
+        stopScan(); refreshEnvironment()
+        runCatching {
+            check(environment.value.connectPermission && environment.value.enabled) { "请先授予连接权限并开启蓝牙" }
+            adapter?.bondedDevices.orEmpty().filter { supportsClassicDiscovery(it.type) }.map {
+                TransportEndpoint(TransportType.CLASSIC_SPP, it.address, it.name)
+            }.sortedBy { it.displayName ?: it.address }
+        }.onSuccess { devices -> mutableDiscovery.update { it.copy(classic = devices, message = if (devices.isEmpty()) "暂无已配对经典设备，请前往系统蓝牙设置配对" else "配对不等于 SPP Ready，请确认目标支持 RFCOMM 服务") } }
+            .onFailure { error -> mutableDiscovery.update { it.copy(message = error.message) } }
+    }
+
+    fun discoverClassic(reset: Boolean = true) {
+        loadClassic()
+        val env = environment.value
+        if (!env.supported || !env.enabled || !env.scanPermission || !env.connectPermission || !env.locationEnabled) {
+            mutableDiscovery.update { it.copy(message = "请先授予扫描和连接权限并开启蓝牙；旧系统需开启位置服务") }
+            return
+        }
+        val lease = scanLease.start() ?: return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (classicReceiver !== this || !scanLease.accepts(lease)) return
+                if (intent?.action == BluetoothAdapter.ACTION_DISCOVERY_FINISHED) {
+                    stopScan()
+                    mutableDiscovery.update { it.copy(message = "经典蓝牙搜索结束；未找到时请让外设进入配对/可发现模式") }
+                    return
+                }
+                if (intent?.action != BluetoothDevice.ACTION_FOUND) return
+                val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    else intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                if (device == null) return
+                runCatching {
+                    if (!supportsClassicDiscovery(device.type)) {
+                        mutableDiscovery.update { state -> state.copy(classicNearby = state.classicNearby.filterNot { it.endpoint.address == device.address }) }
+                        return
+                    }
+                    val endpoint = TransportEndpoint(TransportType.CLASSIC_SPP, device.address, intent.getStringExtra(BluetoothDevice.EXTRA_NAME) ?: device.name)
+                    val rssi = if (intent.hasExtra(BluetoothDevice.EXTRA_RSSI)) intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE).toInt().takeUnless { it == Short.MIN_VALUE.toInt() } else null
+                    val found = ClassicDiscoveryDevice(endpoint, rssi, device.bondState == BluetoothDevice.BOND_BONDED)
+                    mutableDiscovery.update { it.copy(classicNearby = it.classicNearby.withDiscovered(found)) }
+                }.onFailure { error -> stopScan(); mutableDiscovery.update { it.copy(message = "经典搜索失败：${error.message}") } }
+            }
+        }
+        classicReceiver = receiver
+        mutableDiscovery.update { it.copy(classicNearby = if (reset) emptyList() else it.classicNearby.map { device -> device.copy(seenThisRound = false) }, classicScanning = true, message = "正在搜索附近经典设备") }
+        try {
+            val filter = IntentFilter(BluetoothDevice.ACTION_FOUND).apply { addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED) }
+            if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+            else context.registerReceiver(receiver, filter)
+            check(adapter?.startDiscovery() == true) { "系统拒绝启动搜索，请稍后重试" }
+            scanTimeout = scope.launch {
+                delay(20_000)
+                if (scanLease.accepts(lease)) {
+                    stopScan()
+                    mutableDiscovery.update { it.copy(message = "经典搜索已结束；请确认外设处于配对/可发现模式") }
+                }
+            }
+        } catch (error: Exception) {
+            stopScan()
+            mutableDiscovery.update { it.copy(message = "经典搜索失败：${error.message}") }
+        }
+    }
+
+    fun pair(endpoint: TransportEndpoint) {
+        stopScan()
+        if (discovery.value.pairingAddress != null) return
+        runCatching {
+            val device = adapter!!.getRemoteDevice(endpoint.address)
+            if (device.bondState == BluetoothDevice.BOND_BONDED) {
+                mutableDiscovery.update { it.copy(message = "配对成功") }
+                mutableSnapshot.update { it.copy(pairedEndpoint = endpoint,
+                    systemHomeAddress = if (it.systemConnectedEndpoints.any { connected -> connected.address == endpoint.address }) endpoint.address else it.systemHomeAddress) }
+                return
+            }
+            mutableDiscovery.update { it.copy(pairingAddress = endpoint.address, message = "请完成系统配对确认") }
+            check(device.createBond()) { "系统未启动配对，请重试或前往系统蓝牙设置" }
+            pairingTimeout = scope.launch {
+                delay(60_000)
+                mutableDiscovery.update { it.copy(pairingAddress = null, message = "配对等待超时；请检查系统配对提示后重试") }
+            }
+        }.onFailure { error -> mutableDiscovery.update { it.copy(pairingAddress = null, message = "配对失败：${error.message}") } }
+    }
+
+    fun select(endpoint: TransportEndpoint) {
+        stopScan()
+        val current = if (endpoint.type == TransportType.BLE) ble?.endpoint else spp?.endpoint
+        if (current != null && current != endpoint) disconnect(endpoint.type)
+        mutableSnapshot.update {
+            val preferred = if (it.systemConnectedEndpoints.any { device -> device.address == endpoint.address }) endpoint.address else it.systemHomeAddress
+            if (endpoint.type == TransportType.BLE) it.copy(selectedEndpoint = endpoint, bleEndpoint = endpoint, systemHomeAddress = preferred)
+            else it.copy(selectedEndpoint = endpoint, sppEndpoint = endpoint, systemHomeAddress = preferred)
+        }
+    }
+    fun selectSystemHome(address: String) {
+        mutableSnapshot.update { state ->
+            if (state.systemConnectedEndpoints.any { it.address == address }) state.copy(systemHomeAddress = address) else state
+        }
+    }
+    fun connect(endpoint: TransportEndpoint, serviceUuid: String = "00001101-0000-1000-8000-00805f9b34fb") {
+        stopScan(); refreshEnvironment()
+        if (!environment.value.enabled || !environment.value.connectPermission) { setLink(endpoint.type, LinkState.Failed("蓝牙关闭或连接权限不足")); return }
+        select(endpoint)
+        if (endpoint.type == TransportType.BLE) connectBle(endpoint) else connectSpp(endpoint, serviceUuid)
+    }
+
+    private fun setLink(type: TransportType, state: LinkState) {
+        mutableSnapshot.update {
+            val previous = if (type == TransportType.BLE) it.ble else it.spp
+            check(previous.canTransitionTo(state)) { "非法连接状态迁移：$previous -> $state" }
+            if (type == TransportType.BLE) it.copy(ble = state) else it.copy(spp = state)
+        }
+    }
+    @Synchronized private fun event(id: Long, endpoint: TransportEndpoint, kind: String, bytes: ByteArray? = null, message: String = "", path: GattPath? = null) {
+        val event = DebugEvent(sequence.incrementAndGet(), id, endpoint.type, endpoint.address, kind, bytes?.copyOf(), message, SystemClock.elapsedRealtime(), System.currentTimeMillis(), path)
+        window.add(event)
+        synchronized(eventListeners) { eventListeners.toList() }.forEach { it(event) }
+    }
+    fun eventBoundary(): Long = sequence.get()
+    fun observeEvents(listener: (DebugEvent) -> Unit): () -> Unit {
+        synchronized(eventListeners) { eventListeners.add(listener) }
+        return { synchronized(eventListeners) { eventListeners.remove(listener) }; Unit }
+    }
+    fun clearLogs() { window.clear(); mutableLogs.value = window.snapshot() }
+
+    private fun connectBle(endpoint: TransportEndpoint) {
+        if (ble?.endpoint == endpoint) return
+        disconnect(TransportType.BLE)
+        val session = BleSession(++generation, endpoint)
+        session.queue = GattOperationQueue { reason -> scope.launch { failBle(session, reason) } }
+        ble = session
+        setLink(TransportType.BLE, LinkState.Connecting(endpoint))
+        session.job = scope.launch {
+            try {
+                session.gatt = adapter!!.getRemoteDevice(endpoint.address).connectGatt(context, false, callbacks(session), BluetoothDevice.TRANSPORT_LE)
+                checkNotNull(session.gatt) { "平台未创建 GATT" }
+                try {
+                    withTimeout(20_000) { session.connected.await() }
+                } catch (_: TimeoutCancellationException) {
+                    error("20 秒内未建立 BLE 连接，请确认目标允许连接、未被其他设备占用，并刷新扫描后重试")
+                }
+                if (ble !== session) return@launch
+                setLink(TransportType.BLE, LinkState.Discovering("发现 GATT 服务"))
+                session.queue.execute("discover") { session.gatt!!.discoverServices() }
+                if (ble !== session) return@launch
+                publishGatt(session)
+                setLink(TransportType.BLE, LinkState.Ready(endpoint, session.id))
+                event(session.id, endpoint, "READY", message = "GATT 连接及服务发现完成")
+            } catch (e: Exception) { if (ble === session) failBle(session, "连接/服务发现：${e.message}") }
+        }
+    }
+
+    private fun path(c: BluetoothGattCharacteristic, descriptor: BluetoothGattDescriptor? = null): GattPath = GattPath(c.service.uuid, c.service.instanceId, c.uuid, c.instanceId, descriptor?.uuid, if (descriptor == null) -1 else c.descriptors.indexOf(descriptor))
+    private fun key(kind: String, path: GattPath) = "$kind:$path"
+    private fun callbacks(session: BleSession) = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) { scope.launch {
+            if (ble !== session) { gatt.close(); return@launch }
+            if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) failBle(session, "GATT 连接变化：state=$newState，平台状态码 $status")
+            else if (newState == BluetoothProfile.STATE_CONNECTED) session.connected.complete(Unit)
+        } }
+        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) { if (ble === session) session.queue.complete("discover", status) }
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) { scope.launch {
+            if (ble !== session) return@launch
+            if (status == 0) mutableGatt.update { it.copy(mtu = mtu) }
+            session.queue.complete("mtu", status)
+        } }
+        private fun read(c: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            val p = path(c); val copy = value.copyOf()
+            if (ble === session) { event(session.id, session.endpoint, "READ", copy, "平台状态码 $status", p); session.queue.complete(key("read", p), status, copy) }
+        }
+        override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) { if (Build.VERSION.SDK_INT < 33) read(characteristic, characteristic.value ?: byteArrayOf(), status) }
+        override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) { read(characteristic, value, status) }
+        override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) { if (ble === session) session.queue.complete(key("write", path(characteristic)), status) }
+        private fun changed(c: BluetoothGattCharacteristic, value: ByteArray) {
+            val copy = value.copyOf(); val p = path(c)
+            scope.launch { if (ble === session) {
+                val kind = session.subscriptions[p] ?: "UNSUBSCRIBED_CALLBACK"
+                event(session.id, session.endpoint, kind, copy, if (kind == "UNSUBSCRIBED_CALLBACK") "未订阅/取消后的在途回调" else "", p)
+            } }
+        }
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) { if (Build.VERSION.SDK_INT < 33) changed(characteristic, characteristic.value ?: byteArrayOf()) }
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) { changed(characteristic, value) }
+        private fun descriptorRead(d: BluetoothGattDescriptor, value: ByteArray, status: Int) {
+            val p = path(d.characteristic, d)
+            if (ble === session) { event(session.id, session.endpoint, "DESCRIPTOR_READ", value, "平台状态码 $status", p); session.queue.complete(key("descriptorRead", p), status, value) }
+        }
+        override fun onDescriptorRead(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) { if (Build.VERSION.SDK_INT < 33) descriptorRead(descriptor, descriptor.value ?: byteArrayOf(), status) }
+        override fun onDescriptorRead(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int, value: ByteArray) { descriptorRead(descriptor, value.copyOf(), status) }
+        override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) { if (ble === session) session.queue.complete(key("descriptorWrite", path(descriptor.characteristic, descriptor)), status) }
+    }
+
+    private fun publishGatt(session: BleSession) {
+        mutableGatt.value = GattState(session.gatt!!.services.map { service -> GattServiceInfo(service.uuid, service.instanceId, service.characteristics.map { c -> GattAttribute(path(c), c.properties, c.descriptors.map { path(c, it) }) }) }, mutableGatt.value.mtu, session.subscriptions.toMap())
+    }
+    private fun characteristic(session: BleSession, p: GattPath): BluetoothGattCharacteristic = session.gatt!!.services.first { it.uuid == p.service && it.instanceId == p.serviceInstance }.characteristics.first { it.uuid == p.characteristic && it.instanceId == p.instance }
+
+    suspend fun gattOperation(p: GattPath?, operation: String, bytes: ByteArray = byteArrayOf()) {
+        val session = checkNotNull(ble) { "BLE 未连接" }
+        check(snapshot.value.ble is LinkState.Ready) { "BLE 尚未 Ready" }
+        val gatt = session.gatt!!
+        try {
+            if (operation == "mtu") {
+                session.queue.execute("mtu") { gatt.requestMtu(247) }
+            } else {
+                val target = checkNotNull(p)
+                val c = characteristic(session, target)
+                when (operation) {
+                    "read" -> { check(c.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0) { "不支持读取" }; session.queue.execute(key("read", target)) { gatt.readCharacteristic(c) } }
+                    "write", "writeNoResponse" -> {
+                        val noResponse = operation == "writeNoResponse"
+                        val property = if (noResponse) BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE else BluetoothGattCharacteristic.PROPERTY_WRITE
+                        check(c.properties and property != 0) { "不支持所选写入类型" }
+                        require(bytes.size <= minOf(512, gattState.value.mtu - 3)) { "载荷 ${bytes.size} 字节超过当前上限 ${minOf(512, gattState.value.mtu - 3)}；未定义厂商分包" }
+                        val type = if (noResponse) BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                        session.queue.execute(key("write", target)) {
+                            if (Build.VERSION.SDK_INT >= 33) gatt.writeCharacteristic(c, bytes, type) == BluetoothStatusCodes.SUCCESS
+                            else { c.writeType = type; c.value = bytes; gatt.writeCharacteristic(c) }
+                        }
+                        event(session.id, session.endpoint, "TX", bytes, "手动 $operation 写入 API 完成，不代表设备业务执行成功", target)
+                    }
+                    "notify", "indicate", "unsubscribe" -> {
+                        val enabled = operation != "unsubscribe"
+                        val property = if (operation == "indicate") BluetoothGattCharacteristic.PROPERTY_INDICATE else BluetoothGattCharacteristic.PROPERTY_NOTIFY
+                        if (enabled) check(c.properties and property != 0) { "不支持所选订阅类型" }
+                        val descriptor = checkNotNull(c.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))) { "缺少 CCCD" }
+                        val old = session.subscriptions[target]
+                        if (!enabled) session.subscriptions.remove(target)
+                        check(gatt.setCharacteristicNotification(c, enabled)) { "本地通知开关设置失败" }
+                        val value = if (!enabled) BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE else if (operation == "indicate") BluetoothGattDescriptor.ENABLE_INDICATION_VALUE else BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                        try {
+                            writeDescriptor(session, descriptor, value)
+                            if (enabled) session.subscriptions[target] = if (operation == "indicate") "INDICATION" else "NOTIFICATION"
+                        } catch (e: Exception) {
+                            gatt.setCharacteristicNotification(c, old != null)
+                            if (old != null) session.subscriptions[target] = old
+                            throw e
+                        } finally { if (ble === session) publishGatt(session) }
+                    }
+                    "descriptorRead", "descriptorWrite" -> {
+                        val descriptor = c.descriptors[target.descriptorIndex].also { check(it.uuid == target.descriptor) }
+                        if (operation == "descriptorRead") session.queue.execute(key(operation, target)) { gatt.readDescriptor(descriptor) }
+                        else {
+                            check(descriptor.uuid != UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")) { "CCCD 请使用订阅操作，保持本地开关一致" }
+                            require(bytes.size <= minOf(512, gattState.value.mtu - 3)) { "描述符载荷超过当前 MTU 上限" }
+                            writeDescriptor(session, descriptor, bytes)
+                            event(session.id, session.endpoint, "DESCRIPTOR_TX", bytes, "描述符写入完成", target)
+                        }
+                    }
+                    else -> error("未知 GATT 操作")
+                }
+            }
+            event(session.id, session.endpoint, "OPERATION", message = "$operation 完成", path = p)
+        } catch (e: Exception) {
+            event(session.id, session.endpoint, "ERROR", message = "$operation：${e.message}", path = p)
+            throw e
+        }
+    }
+
+    private suspend fun writeDescriptor(session: BleSession, d: BluetoothGattDescriptor, bytes: ByteArray) {
+        session.queue.execute(key("descriptorWrite", path(d.characteristic, d))) {
+            if (Build.VERSION.SDK_INT >= 33) session.gatt!!.writeDescriptor(d, bytes) == BluetoothStatusCodes.SUCCESS
+            else { d.value = bytes; session.gatt!!.writeDescriptor(d) }
+        }
+    }
+
+    private fun failBle(session: BleSession, message: String) {
+        if (ble !== session) return
+        event(session.id, session.endpoint, "ERROR", message = message)
+        disconnect(TransportType.BLE)
+        setLink(TransportType.BLE, LinkState.Failed(message))
+    }
+
+    private fun connectSpp(endpoint: TransportEndpoint, serviceUuid: String) {
+        if (spp?.endpoint == endpoint) return
+        val uuid = runCatching { UUID.fromString(serviceUuid) }.getOrElse { disconnect(TransportType.CLASSIC_SPP); setLink(TransportType.CLASSIC_SPP, LinkState.Failed("服务 UUID 格式错误")); return }
+        disconnect(TransportType.CLASSIC_SPP)
+        val session = SppSession(++generation, endpoint); spp = session
+        setLink(TransportType.CLASSIC_SPP, LinkState.Connecting(endpoint))
+        session.job = scope.launch {
+            val timeout = scope.launch { delay(20_000); failSpp(session, "RFCOMM 连接超时（20 秒）") }
+            try {
+                val socket = withContext(Dispatchers.IO) {
+                    adapter!!.getRemoteDevice(endpoint.address).createRfcommSocketToServiceRecord(uuid).also {
+                        session.socket = it
+                        if (spp !== session) it.close()
+                    }
+                }
+                if (spp !== session) { withContext(Dispatchers.IO) { socket.close() }; return@launch }
+                withContext(Dispatchers.IO) { socket.connect() }
+                timeout.cancel()
+                if (spp !== session) return@launch
+                setLink(TransportType.CLASSIC_SPP, LinkState.Ready(endpoint, session.id))
+                event(session.id, endpoint, "READY", message = "RFCOMM socket 建立；服务 $uuid")
+                withContext(Dispatchers.IO) {
+                    readStreamBlocks(socket.inputStream, { isActive && spp === session }) { bytes ->
+                        event(session.id, endpoint, "RX_BLOCK", bytes, "SPP 接收块，不代表协议帧")
+                    }
+                }
+            } catch (e: Exception) { if (spp === session) failSpp(session, "RFCOMM：${e.message}") }
+            finally { timeout.cancel() }
+        }
+    }
+
+    suspend fun sendSpp(bytes: ByteArray) {
+        val session = checkNotNull(spp) { "SPP 未连接" }
+        check(snapshot.value.spp is LinkState.Ready) { "SPP 尚未 Ready" }
+        require(bytes.isNotEmpty() && bytes.size <= 65536) { "单次发送应为 1–65536 字节" }
+        session.writes.lock()
+        try {
+            check(spp === session) { "SPP 会话已变化" }
+            val timeout = scope.launch { delay(10_000); failSpp(session, "SPP 写入超时（10 秒）") }
+            try {
+                withContext(Dispatchers.IO) { session.socket!!.outputStream.write(bytes); session.socket!!.outputStream.flush() }
+                check(spp === session) { "SPP 写入期间已断开，结果不确定" }
+                event(session.id, session.endpoint, "TX", bytes, "手动写入成功，不代表设备业务执行成功")
+            } finally { timeout.cancel() }
+        } catch (e: Exception) { failSpp(session, "SPP 写入：${e.message}"); throw e }
+        finally { session.writes.unlock() }
+    }
+
+    private fun failSpp(session: SppSession, message: String) {
+        if (spp !== session) return
+        event(session.id, session.endpoint, "ERROR", message = message)
+        disconnect(TransportType.CLASSIC_SPP)
+        setLink(TransportType.CLASSIC_SPP, LinkState.Failed(message))
+    }
+
+    fun disconnect(type: TransportType) {
+        setLink(type, LinkState.Disconnecting)
+        if (type == TransportType.BLE) {
+            val old = ble; ble = null
+            old?.queue?.close("BLE 已断开")
+            old?.connected?.cancel(); old?.job?.cancel()
+            runCatching { old?.gatt?.disconnect() }; runCatching { old?.gatt?.close() }
+            mutableGatt.value = GattState()
+            if (old != null) event(old.id, old.endpoint, "DISCONNECTED", message = "DuLink BLE 通道关闭")
+        } else {
+            val old = spp; spp = null
+            old?.job?.cancel()
+            // close 在独立 IO 任务执行，解除 connect/read/write 的阻塞；不依赖被取消任务的 finally。
+            scope.launch(Dispatchers.IO) { runCatching { old?.socket?.close() } }
+            if (old != null) event(old.id, old.endpoint, "DISCONNECTED", message = "DuLink SPP 通道关闭")
+        }
+        setLink(type, LinkState.Disconnected)
+    }
+    fun disconnectAll() { disconnect(TransportType.BLE); disconnect(TransportType.CLASSIC_SPP) }
+    fun disconnectDevice(address: String) {
+        if (snapshot.value.bleEndpoint?.address == address) disconnect(TransportType.BLE)
+        if (snapshot.value.sppEndpoint?.address == address) disconnect(TransportType.CLASSIC_SPP)
+    }
+}

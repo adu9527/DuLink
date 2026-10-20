@@ -5,9 +5,27 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dulink.core.data.ThemeMode
 import com.dulink.designsystem.DuLinkTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        val app = application as DuLinkApplication
+        app.systemLogger.user("应用", "进入前台", mapOf("activity" to javaClass.simpleName))
+    }
+
+    override fun onStop() {
+        val app = application as DuLinkApplication
+        app.systemLogger.user("应用", "进入后台", mapOf("activity" to javaClass.simpleName))
+        app.applicationScope.launch { app.systemLogger.flush() }
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -16,7 +34,14 @@ class MainActivity : ComponentActivity() {
         )
         val container = application as DuLinkApplication
         setContent {
-            DuLinkTheme { DuLinkApp(container.connectionRepository) }
+            val mode by container.preferences.theme.collectAsStateWithLifecycle(ThemeMode.SYSTEM)
+            val dark = when (mode) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
+            SideEffect {
+                val style = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            DuLinkTheme(darkTheme = dark) { DuLinkApp(container.connectionRepository) }
         }
     }
 }

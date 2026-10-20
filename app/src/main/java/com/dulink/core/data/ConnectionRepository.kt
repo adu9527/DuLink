@@ -1,11 +1,131 @@
 package com.dulink.core.data
 
-import com.dulink.core.model.ConnectionSnapshot
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import android.content.Context
+import com.dulink.core.bluetooth.BluetoothBackend
+import com.dulink.core.logging.SystemLogger
+import com.dulink.core.model.*
+import com.dulink.core.commands.SendArbiter
 
-/** 当前仅发布真实的初始断开状态；不以系统配对或选中设备冒充通道 Ready。 */
-class ConnectionRepository {
-    private val mutableSnapshot = MutableStateFlow(ConnectionSnapshot())
-    val snapshot = mutableSnapshot.asStateFlow()
+/** 应用作用域唯一仓库，功能页通过此边界访问平台连接。 */
+class ConnectionRepository(context: Context, private val logger: SystemLogger) {
+    val sendArbiter = SendArbiter()
+    private val backend = BluetoothBackend(context.applicationContext)
+    val snapshot = backend.snapshot
+    val environment = backend.environment
+    val discovery = backend.discovery
+    val gatt = backend.gattState
+    val logs = backend.logs
+
+    fun refreshEnvironment() = backend.refreshEnvironment()
+
+    fun startScan(reset: Boolean = true) {
+        logger.user("扫描", "开始 BLE 扫描", mapOf("reset" to reset.toString()))
+        backend.startScan(reset)
+    }
+
+    fun stopScan() {
+        logger.user("扫描", "停止扫描")
+        backend.stopScan()
+    }
+
+    fun loadClassic() {
+        logger.user("扫描", "读取经典蓝牙配对记录")
+        backend.loadClassic()
+    }
+
+    fun discoverClassic(reset: Boolean = true) {
+        logger.user("扫描", "开始经典蓝牙搜索", mapOf("reset" to reset.toString()))
+        backend.discoverClassic(reset)
+    }
+
+    fun pair(endpoint: TransportEndpoint) {
+        logger.user("配对", "请求系统配对", endpointFields(endpoint))
+        backend.pair(endpoint)
+    }
+
+    fun select(endpoint: TransportEndpoint) {
+        logger.user("设备", "选择调试端点", endpointFields(endpoint))
+        backend.select(endpoint)
+    }
+
+    fun selectSystemHome(address: String) {
+        logger.user("设备", "切换首页显示设备", mapOf("address" to address))
+        backend.selectSystemHome(address)
+    }
+
+    fun connect(endpoint: TransportEndpoint, uuid: String = "00001101-0000-1000-8000-00805f9b34fb") {
+        logger.user(
+            "连接",
+            if (endpoint.type == TransportType.BLE) "连接 BLE 调试通道" else "连接 SPP 通道",
+            endpointFields(endpoint) + mapOf("sppUuid" to uuid),
+        )
+        backend.connect(endpoint, uuid)
+    }
+
+    fun disconnect(type: TransportType) {
+        logger.user("连接", "断开通道", mapOf("transport" to type.name))
+        backend.disconnect(type)
+    }
+
+    fun disconnectAll() {
+        logger.user("连接", "断开全部 DuLink 调试通道")
+        backend.disconnectAll()
+    }
+
+    fun disconnectDevice(address: String) {
+        logger.user("连接", "断开设备通道", mapOf("address" to address))
+        backend.disconnectDevice(address)
+    }
+
+    fun clearLogs() {
+        logger.user("调试日志", "清空当前调试日志窗口")
+        backend.clearLogs()
+    }
+
+    suspend fun sendSpp(bytes: ByteArray) {
+        logger.user("发送", "发送 SPP 数据", mapOf("bytes" to bytes.size.toString()))
+        sendArbiter.manual { backend.sendSpp(bytes) }
+    }
+
+    suspend fun gattOperation(path: GattPath?, operation: String, bytes: ByteArray = byteArrayOf()) {
+        logger.user(
+            "GATT",
+            operation,
+            buildMap {
+                path?.let { put("path", it.toString()) }
+                if (bytes.isNotEmpty()) put("bytes", bytes.size.toString())
+            },
+        )
+        if (operation in listOf("write", "writeNoResponse", "descriptorWrite")) sendArbiter.manual { backend.gattOperation(path, operation, bytes) }
+        else backend.gattOperation(path, operation, bytes)
+    }
+
+    internal suspend fun sendBound(binding: com.dulink.core.transport.ChannelBinding, bytes: ByteArray) {
+        logger.user(
+            "发送",
+            "指令通道发送",
+            mapOf(
+                "type" to binding.type.name,
+                "session" to binding.sessionId.toString(),
+                "bytes" to bytes.size.toString(),
+            ),
+        )
+        if (binding.type == TransportType.CLASSIC_SPP) backend.sendSpp(bytes)
+        else backend.gattOperation(binding.writePath, if (binding.noResponse) "writeNoResponse" else "write", bytes)
+    }
+
+    fun observeEvents(listener: (DebugEvent) -> Unit) = backend.observeEvents(listener)
+    fun eventBoundary(): Long = backend.eventBoundary()
+
+    fun logUser(action: String, message: String = "", fields: Map<String, String> = emptyMap()) =
+        logger.user(action, message, fields)
+
+    fun logError(action: String, message: String = "", fields: Map<String, String> = emptyMap()) =
+        logger.error(action, message, fields)
+
+    private fun endpointFields(endpoint: TransportEndpoint): Map<String, String> = mapOf(
+        "type" to endpoint.type.name,
+        "address" to endpoint.address,
+        "name" to (endpoint.displayName ?: ""),
+    )
 }

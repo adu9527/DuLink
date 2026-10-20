@@ -1,0 +1,15 @@
+{
+  "schema": "dulink.commandset/1",
+  "id": "synthetic-example",
+  "name": "合成示例（请按真实协议修改）",
+  "commands": [
+    {"id": "query_a", "label": "合成查询 A", "payload": "01 02", "encoding": "HEX", "lineEnding": "NONE"},
+    {"id": "query_b", "label": "合成查询 B", "payload": "03 04", "encoding": "HEX", "lineEnding": "NONE"}
+  ],
+  "sequences": [
+    {"id": "two_steps", "label": "合成两步示例", "steps": [
+      {"commandId": "query_a", "wait": {"type": "ANY_RESPONSE"}, "timeoutMs": 1000},
+      {"commandId": "query_b", "delayBeforeMs": 100, "wait": {"type": "MATCH_BYTES", "patternHex": "AA BB"}, "timeoutMs": 1000}
+    ]}
+  ]
+}

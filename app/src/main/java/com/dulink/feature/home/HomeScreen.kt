@@ -13,8 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -44,6 +42,7 @@ enum class HomeFeature { Ota, Ble, Spp }
 fun HomeScreen(
     connection: ConnectionSnapshot,
     onScan: () -> Unit,
+    onConnect: () -> Unit,
     onConnectionActions: () -> Unit,
     onDeviceName: () -> Unit,
     onFeature: (HomeFeature) -> Unit,
@@ -52,7 +51,7 @@ fun HomeScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = DlDimen.PagePadding).padding(top = DlDimen.TopSpacer),
     ) {
-        val connected = connection.isReady
+        val connected = connection.isHomeConnected
         val shape = RoundedCornerShape(DlDimen.HeroCorner)
         Box(
             Modifier.fillMaxWidth().heightIn(min = DlDimen.HeroHeight)
@@ -65,8 +64,8 @@ fun HomeScreen(
                     RippleRings(connected)
                     Box(
                         Modifier.size(DlDimen.RingCircle).clip(CircleShape).background(DlColor.AccentSubtle)
-                            .clickable(role = Role.Button, onClickLabel = stringResource(if (connected) R.string.connection_actions else R.string.select_device)) {
-                                if (connected) onConnectionActions() else onScan()
+                            .clickable(role = Role.Button, onClickLabel = if (connected) "连接 BLE / SPP" else stringResource(R.string.select_device)) {
+                                if (connected) onConnect() else onScan()
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -80,31 +79,20 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    connection.selectedEndpoint?.displayName ?: connection.selectedEndpoint?.address ?: stringResource(R.string.not_connected),
-                    style = DlType.DeviceName.copy(color = if (connection.selectedEndpoint == null) DlColor.TextDisabled else DlColor.TextPrimary),
+                    connection.homeEndpoint?.displayName ?: connection.homeEndpoint?.address ?: stringResource(R.string.not_connected),
+                    style = DlType.DeviceName.copy(color = if (connection.homeEndpoint == null) DlColor.TextTertiary else DlColor.TextPrimary),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 16.dp).then(
-                        if (connection.selectedEndpoint != null) Modifier.clickable(onClick = onDeviceName) else Modifier,
+                        if (connection.homeEndpoint != null) Modifier.clickable(onClick = onDeviceName) else Modifier,
                     ),
                 )
                 Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier.background(if (connected) DlColor.SuccessSubtle else DlColor.NeutralSubtle, CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val statusColor = if (connected) DlColor.Connected else DlColor.DotIdle
-                    Box(Modifier.size(6.dp).background(statusColor, CircleShape))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        stringResource(when {
-                            connected -> R.string.connected
-                            connection.selectedEndpoint != null -> R.string.pending_connection
-                            else -> R.string.waiting_connection
-                        }),
-                        style = DlType.Pill.copy(color = statusColor),
-                    )
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(DlDimen.StatusGap)) {
+                    val classicConnected = connection.systemConnectedEndpoints.any { it.type == TransportType.CLASSIC_SPP }
+                    HomeStatus("经典", if (classicConnected) "已连接" else "未连接", classicConnected, Modifier.weight(1f), onConnectionActions)
+                    HomeStatus("BLE", connection.ble.homeLabel(), connection.ble is LinkState.Ready, Modifier.weight(1f)) { onFeature(HomeFeature.Ble) }
+                    HomeStatus("SPP", connection.spp.homeLabel(), connection.spp is LinkState.Ready, Modifier.weight(1f)) { onFeature(HomeFeature.Spp) }
                 }
             }
         }
@@ -136,11 +124,15 @@ fun HomeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(when (feature) {
-                        HomeFeature.Ota -> Icons.Default.Refresh
-                        HomeFeature.Ble -> BluetoothGlyph
-                        HomeFeature.Spp -> Icons.AutoMirrored.Filled.Send
-                    }, null, tint = DlColor.Accent, modifier = Modifier.size(24.dp))
+                    val foreground = DlColor.TextPrimary
+                    val background = DlColor.WorkbenchInset
+                    Box(Modifier.size(DlDimen.FeatureIconBackground).background(background, RoundedCornerShape(DlDimen.FeatureIconCorner)), contentAlignment = Alignment.Center) {
+                        Icon(when (feature) {
+                            HomeFeature.Ota -> FirmwareGlyph
+                            HomeFeature.Ble -> BluetoothLineGlyph
+                            HomeFeature.Spp -> TerminalGlyph
+                        }, null, tint = foreground, modifier = Modifier.size(DlDimen.FeatureIconSize))
+                    }
                     Spacer(Modifier.height(12.dp))
                     Text(stringResource(label), style = DlType.CardTitle)
                     Spacer(Modifier.height(3.dp))
@@ -150,6 +142,29 @@ fun HomeScreen(
         }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+@Composable
+private fun HomeStatus(title: String, status: String, connected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val failed = status == "连接失败"
+    val color = if (failed) DlColor.Error else DlColor.WorkbenchSecondary
+    Column(modifier.clip(RoundedCornerShape(DlDimen.StatusCorner)).background(if (failed) DlColor.ErrorSubtle else if (connected) DlColor.SuccessSubtle else DlColor.NeutralSubtle)
+        .clickable(role = Role.Button, onClick = onClick).heightIn(min = DlDimen.StatusHeight)
+        .padding(horizontal = DlDimen.StatusHorizontalPadding, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(title, style = DlType.Pill.copy(color = color))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.size(6.dp).background(if (failed) DlColor.Error else if (connected) DlColor.Connected else DlColor.DotIdle, CircleShape))
+            Text(status, style = DlType.Pill.copy(color = color))
+        }
+    }
+}
+
+private fun LinkState.homeLabel(): String = when (this) {
+    LinkState.Disconnected -> "未连接"
+    is LinkState.Connecting, is LinkState.Discovering -> "连接中"
+    is LinkState.Ready -> "已连接"
+    LinkState.Disconnecting -> "断开中"
+    is LinkState.Failed -> "连接失败"
 }
 
 @Composable
@@ -173,11 +188,12 @@ private fun RippleRings(connected: Boolean) {
             }
         }
     }
+    val accent = DlColor.Accent
     Canvas(Modifier.size(DlDimen.RingCanvas)) {
         val baseRadius = DlDimen.RingCircle.toPx() / 2f
         val stroke = Stroke(1.5.dp.toPx())
         if (animationScale <= 0f) {
-            drawCircle(DlColor.Accent.copy(alpha = .4f), baseRadius, style = stroke)
+            drawCircle(accent.copy(alpha = .4f), baseRadius, style = stroke)
         } else {
             val peak = .50f - .16f * mix
             val endScale = 1.86f - .06f * mix
@@ -185,7 +201,7 @@ private fun RippleRings(connected: Boolean) {
                 val ringPhase = (phase + index / 3f) % 1f
                 val radius = baseRadius * (1f + (endScale - 1f) * ringPhase)
                 if (radius <= size.minDimension / 2f) {
-                    drawCircle(DlColor.Accent.copy(alpha = peak * (1f - ringPhase)), radius, style = stroke)
+                    drawCircle(accent.copy(alpha = peak * (1f - ringPhase)), radius, style = stroke)
                 }
             }
         }
@@ -195,12 +211,12 @@ private fun RippleRings(connected: Boolean) {
 @Preview(name = "首页 · 未连接", showBackground = true)
 @Composable
 private fun HomeIdlePreview() {
-    DuLinkTheme { HomeScreen(ConnectionSnapshot(), {}, {}, {}, {}) }
+    DuLinkTheme { HomeScreen(ConnectionSnapshot(), {}, {}, {}, {}, {}) }
 }
 
 @Preview(name = "首页 · Ready（仅预览）", showBackground = true)
 @Composable
 private fun HomeReadyPreview() {
     val endpoint = TransportEndpoint(TransportType.BLE, "preview", "BLE 预览设备")
-    DuLinkTheme { HomeScreen(ConnectionSnapshot(endpoint, ble = LinkState.Ready(endpoint)), {}, {}, {}, {}) }
+    DuLinkTheme { HomeScreen(ConnectionSnapshot(endpoint, ble = LinkState.Ready(endpoint)), {}, {}, {}, {}, {}) }
 }
