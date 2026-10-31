@@ -19,6 +19,10 @@
 *.hprof
 *.log
 
+# 手动归档的安装包：唯一允许提交 APK 的位置
+!/output/
+!/output/*.apk
+
 # IDE / 本机配置
 .idea/
 *.iml
