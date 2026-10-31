@@ -182,7 +182,7 @@ fun CommandTestScreen(
                 },
             )
             if (!scopeMatches) {
-                DlNotice("该指令集仅适用于 ${set.transportScope}，当前是 $scopeLabel 通道。", tone = DlTone.Warning, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                DlNotice("该指令集仅用于 ${set.transportScope}，当前是 $scopeLabel。", tone = DlTone.Warning, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
             Row(
                 Modifier.fillMaxWidth().background(DlColor.Card).padding(horizontal = 16.dp, vertical = 6.dp),
@@ -396,10 +396,10 @@ private fun BindBleSheet(
     val writable = gatt.services.flatMap { it.characteristics }.filter { it.properties and 12 != 0 }
     val receivers = gatt.subscriptions.keys.toList()
     DlSheet(onDismiss = onDismiss, title = "绑定 BLE 写入与接收端点") {
-        Text("发送仍走统一 GATT 队列；序列运行期间测试发送会被锁定。", style = DlType.Caption)
+        Text("发送走统一 GATT 队列；序列运行时锁定。", style = DlType.Caption)
         Text("写入端点", style = DlType.RowTitle, modifier = Modifier.padding(top = 4.dp))
         if (writable.isEmpty()) {
-            DlNotice("当前会话没有可写特征值；请先在 GATT 工作页确认属性。", tone = DlTone.Warning)
+            DlNotice("当前会话无可写特征值，请先在 GATT 页确认属性。", tone = DlTone.Warning)
         }
         writable.forEach { attribute ->
             BindChoiceRow(
@@ -419,7 +419,7 @@ private fun BindBleSheet(
         }
         Text("接收端点（已订阅，必选）", style = DlType.RowTitle)
         if (receivers.isEmpty()) {
-            DlNotice("当前会话没有已订阅的通知/指示端点。请先在 GATT 工作页订阅一个特征值。", tone = DlTone.Warning)
+            DlNotice("当前会话无已订阅端点，请先在 GATT 页订阅。", tone = DlTone.Warning)
         }
         receivers.forEach { path ->
             BindChoiceRow(

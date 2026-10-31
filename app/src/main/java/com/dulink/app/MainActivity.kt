@@ -13,6 +13,12 @@ import com.dulink.designsystem.DuLinkTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+            (application as DuLinkApplication).systemLogger.interaction("屏幕触摸", "触摸抬起", mapOf("x" to event.x.toInt().toString(), "y" to event.y.toInt().toString()))
+        }
+        return super.dispatchTouchEvent(event)
+    }
     override fun onStart() {
         super.onStart()
         val app = application as DuLinkApplication

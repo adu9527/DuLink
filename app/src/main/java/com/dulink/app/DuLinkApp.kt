@@ -38,7 +38,6 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
-import com.dulink.BuildConfig
 import com.dulink.R
 import com.dulink.core.data.ConnectionRepository
 import com.dulink.designsystem.*
@@ -49,6 +48,7 @@ import kotlinx.serialization.Serializable
 import androidx.compose.ui.platform.LocalContext
 import com.dulink.feature.commands.*
 import com.dulink.feature.settings.SettingsScreen
+import com.dulink.feature.ota.*
 
 @Serializable
 private data object Root : NavKey
@@ -66,6 +66,14 @@ private data class Commands(val source: String? = null) : NavKey
 private data class TestHub(val transport: String) : NavKey
 @Serializable
 private data class TestRun(val setId: String, val transport: String) : NavKey
+@Serializable
+private data object Ota : NavKey
+@Serializable
+private data object BesOta : NavKey
+@Serializable
+private data class BesOtaWork(val channel: String) : NavKey
+@Serializable
+private data class OtaDevice(val classic: Boolean, val uuid: String? = null) : NavKey
 
 @Composable
 fun DuLinkApp(repository: ConnectionRepository) {
@@ -80,9 +88,8 @@ fun DuLinkApp(repository: ConnectionRepository) {
     var settingsSelected by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(backStack.lastOrNull(), settingsSelected) {
         val page = if (settingsSelected && backStack.lastOrNull() == Root) "设置" else (backStack.lastOrNull()?.toString() ?: "主页")
-        application.systemLogger.user("界面", "进入页面", mapOf("page" to page))
+        application.systemLogger.pageOpened(page)
     }
-    var otaVisible by rememberSaveable { mutableStateOf(false) }
     var deviceNameVisible by rememberSaveable { mutableStateOf(false) }
     var connectionActionsVisible by rememberSaveable { mutableStateOf(false) }
     var switchDeviceVisible by rememberSaveable { mutableStateOf(false) }
@@ -104,6 +111,7 @@ fun DuLinkApp(repository: ConnectionRepository) {
     val openScan = { backStack.add(Scan(classic = true)); Unit }
     BackHandler(backStack.lastOrNull() == Root && settingsSelected) { settingsSelected = false }
 
+    CompositionLocalProvider(LocalInteractionAudit provides { control, action -> application.systemLogger.interaction(control, action) }) {
     Surface(Modifier.fillMaxSize(), color = DlColor.Page) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             Box(Modifier.weight(1f).background(DlColor.Card).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
@@ -114,7 +122,7 @@ fun DuLinkApp(repository: ConnectionRepository) {
                     transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
                     popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
                     predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
-                    onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
+                    onBack = { application.systemLogger.interaction("系统返回"); if (backStack.size > 1) backStack.removeLastOrNull() },
                     entryProvider = entryProvider {
                         entry<Root> {
                             Column(Modifier.fillMaxSize().background(DlColor.Page)) {
@@ -133,8 +141,9 @@ fun DuLinkApp(repository: ConnectionRepository) {
                                     onConnectionActions = { connectionActionsVisible = true },
                                     onDeviceName = { deviceNameVisible = true },
                                     onFeature = { feature ->
+                                        application.systemLogger.interaction("主页 · $feature")
                                         when (feature) {
-                                            HomeFeature.Ota -> otaVisible = true
+                                            HomeFeature.Ota -> backStack.add(Ota)
                                             HomeFeature.Ble -> backStack.add(Ble)
                                             HomeFeature.Spp -> backStack.add(Spp)
                                         }
@@ -142,8 +151,33 @@ fun DuLinkApp(repository: ConnectionRepository) {
                                 )
                             }
                             }
-                            BottomBar(settingsSelected) { settingsSelected = it }
+                             BottomBar(settingsSelected) { application.systemLogger.interaction(if (it) "底栏 · 设置" else "底栏 · 主页"); settingsSelected = it }
                             }
+                        }
+                        entry<Ota> { OtaVendorScreen({ backStack.removeLastOrNull() }, { backStack.add(BesOta) }) }
+                        entry<BesOta> {
+                            BesChannelScreen(application, { backStack.removeLastOrNull() }) { channel ->
+                                backStack.add(BesOtaWork(channel))
+                            }
+                        }
+                        entry<BesOtaWork> { key ->
+                            BesOtaWorkScreen(
+                                application,
+                                key.channel,
+                                { backStack.removeLastOrNull() },
+                                { uuid -> backStack.add(OtaDevice(key.channel.equals("SPP", ignoreCase = true), uuid)) },
+                            )
+                        }
+                        entry<OtaDevice> { key ->
+                            ScanScreen(
+                                debugViewModel,
+                                { backStack.removeLastOrNull() },
+                                initialClassic = key.classic,
+                                selectOnly = true,
+                                connectOnSelect = true,
+                                connectUuid = key.uuid.orEmpty(),
+                                onConnected = { backStack.removeLastOrNull() },
+                            )
                         }
                         entry<Scan> { key ->
                             ScanScreen(debugViewModel, { backStack.removeLastOrNull() }, initialClassic = key.classic, pairingOnly = key.pairingOnly, onPaired = {
@@ -284,7 +318,7 @@ fun DuLinkApp(repository: ConnectionRepository) {
             dismissLabel = null,
             text = {
                 if (connection.classicConnectedEndpoints.isEmpty()) {
-                    Text("暂无经典蓝牙已连接设备，可扫描并选择其他设备。", style = DlType.BodySecondary)
+                    Text("暂无已连接的经典设备，可扫描选择。", style = DlType.BodySecondary)
                 }
                 connection.classicConnectedEndpoints.forEach { endpoint ->
                     val current = connection.systemHomeEndpoint?.address == endpoint.address
@@ -322,7 +356,7 @@ fun DuLinkApp(repository: ConnectionRepository) {
             text = {
                 systemActionName?.let { Text(it, style = DlType.RowTitle) }
                 Text(if (systemAction == "unpair") "请前往系统蓝牙设置取消配对。" else "请前往系统蓝牙设置断开设备。", style = DlType.BodySecondary)
-                Text("系统配对与音频连接不等同于 DuLink 调试通道。", style = DlType.Caption)
+                Text("系统配对不等于 DuLink 调试通道。", style = DlType.Caption)
             },
         )
     }
@@ -336,17 +370,7 @@ fun DuLinkApp(repository: ConnectionRepository) {
                 permissionNotice = false
             },
             dismissLabel = "暂不",
-            text = { Text("允许附近设备权限后，主页才能读取手机当前已连接的蓝牙设备。可在应用设置中开启，返回后自动同步。", style = DlType.BodySecondary) },
-        )
-    }
-    if (otaVisible) {
-        DlAlertDialog(
-            title = stringResource(R.string.ota),
-            onDismiss = { otaVisible = false },
-            confirmLabel = stringResource(R.string.understood),
-            onConfirm = { otaVisible = false },
-            dismissLabel = null,
-            text = { Text(stringResource(R.string.ota_notice), style = DlType.BodySecondary) },
+            text = { Text("允许附近设备权限后，才能读取系统已连接的蓝牙设备。", style = DlType.BodySecondary) },
         )
     }
     if (deviceNameVisible) {
@@ -362,6 +386,8 @@ fun DuLinkApp(repository: ConnectionRepository) {
             },
         )
     }
+}
+
 }
 
 /** 弹窗内的操作行：图标 + 15sp 标题，危险动作用错误色。 */

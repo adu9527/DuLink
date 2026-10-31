@@ -276,7 +276,7 @@ fun SppTerminalScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () 
                             }
                         }
                     }
-                    if (running) Text("序列运行中 · 暂停序列后可手动发送", style = DlType.Caption.copy(color = DlColor.Warning))
+                    if (running) Text("序列运行中，暂停后可手动发送。", style = DlType.Caption.copy(color = DlColor.Warning))
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DlTextField(
                             value = input,
@@ -328,7 +328,7 @@ fun SppTerminalScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () 
                     DlTag("已连接", tone = DlTone.Success)
                 }
                 DlDivider()
-                DlSheetAction(LinkGlyph, "切换设备", subtitle = "断开当前通道后重新选择") {
+                DlSheetAction(LinkGlyph, "切换设备") {
                     settings = false
                     model.disconnect(TransportType.CLASSIC_SPP)
                     onSelect()
@@ -346,8 +346,8 @@ fun SppTerminalScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () 
                     model.disconnect(TransportType.CLASSIC_SPP)
                 }
                 DlDivider()
-                Text("日志保留最近 2000 条，复制仅包含当前筛选窗口；暂停显示不暂停接收。", style = DlType.Caption)
-                Text("RX 为字节流接收块，不代表完整协议帧；文本预览按 UTF-8 替换非法字节。", style = DlType.Caption)
+                Text("保留最近 2000 条；暂停只停显示。", style = DlType.Caption)
+                Text("RX 是接收块，不保证完整帧。", style = DlType.Caption)
             }
         }
     }
@@ -377,7 +377,7 @@ fun SppTerminalScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () 
                     placeholder = "例如：查询电量",
                     singleLine = true,
                     isError = saveRemark.isBlank(),
-                    supportingText = if (saveRemark.isBlank()) "备注会显示在测试模式按钮上" else null,
+                    supportingText = if (saveRemark.isBlank()) "显示在测试模式按钮上" else null,
                     enabled = !saving,
                 )
                 Text("保存到", style = DlType.Caption)

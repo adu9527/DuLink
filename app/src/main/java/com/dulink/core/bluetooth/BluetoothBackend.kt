@@ -54,7 +54,7 @@ class BluetoothBackend(private val context: Context) {
         var job: Job? = null
         val subscriptions = mutableMapOf<GattPath, String>()
     }
-    private class SppSession(val id: Long, val endpoint: TransportEndpoint) {
+    private class SppSession(val id: Long, val endpoint: TransportEndpoint, val serviceUuid: UUID, val insecure: Boolean) {
         @Volatile var socket: BluetoothSocket? = null
         var job: Job? = null
         val writes = kotlinx.coroutines.sync.Mutex()
@@ -95,8 +95,8 @@ class BluetoothBackend(private val context: Context) {
                         systemConnections.refresh()
                         mutableDiscovery.update { state -> state.copy(
                             classicNearby = state.classicNearby.filter { it.endpoint.address != device.address || supportsClassicDiscovery(device.type) }.map { if (it.endpoint.address == device.address) it.copy(endpoint = it.endpoint.copy(displayName = name ?: it.endpoint.displayName), bonded = device.bondState == BluetoothDevice.BOND_BONDED) else it },
-                            classic = adapter?.bondedDevices.orEmpty().filter { supportsClassicDiscovery(it.type) }.map { TransportEndpoint(TransportType.CLASSIC_SPP, it.address, it.name) },
-                            blePaired = adapter?.bondedDevices.orEmpty().filter { it.type == BluetoothDevice.DEVICE_TYPE_LE || it.type == BluetoothDevice.DEVICE_TYPE_DUAL }.map { TransportEndpoint(TransportType.BLE, it.address, it.name) },
+                            classic = adapter?.bondedDevices.orEmpty().filter { supportsClassicDiscovery(it.type) }.map { TransportEndpoint(TransportType.CLASSIC_SPP, it.address, it.name) }.byPairedAddress(),
+                            blePaired = adapter?.bondedDevices.orEmpty().filter { it.type == BluetoothDevice.DEVICE_TYPE_LE || it.type == BluetoothDevice.DEVICE_TYPE_DUAL }.map { TransportEndpoint(TransportType.BLE, it.address, it.name) }.byPairedAddress(),
                         ) }
                         if (mutableDiscovery.value.pairingAddress == device.address && device.bondState != BluetoothDevice.BOND_BONDING) {
                             pairingTimeout?.cancel()
@@ -125,8 +125,8 @@ class BluetoothBackend(private val context: Context) {
         if (connect && enabled) runCatching {
             val bonded = adapter?.bondedDevices.orEmpty()
             mutableDiscovery.update { state -> state.copy(
-                classic = bonded.filter { supportsClassicDiscovery(it.type) }.map { TransportEndpoint(TransportType.CLASSIC_SPP, it.address, it.name) }.sortedBy { it.displayName ?: it.address },
-                blePaired = bonded.filter { it.type == BluetoothDevice.DEVICE_TYPE_LE || it.type == BluetoothDevice.DEVICE_TYPE_DUAL }.map { TransportEndpoint(TransportType.BLE, it.address, it.name) }.sortedBy { it.displayName ?: it.address },
+                classic = bonded.filter { supportsClassicDiscovery(it.type) }.map { TransportEndpoint(TransportType.CLASSIC_SPP, it.address, it.name) }.byPairedAddress(),
+                blePaired = bonded.filter { it.type == BluetoothDevice.DEVICE_TYPE_LE || it.type == BluetoothDevice.DEVICE_TYPE_DUAL }.map { TransportEndpoint(TransportType.BLE, it.address, it.name) }.byPairedAddress(),
             ) }
         }
         systemConnections.refresh(connect && enabled)
@@ -192,7 +192,7 @@ class BluetoothBackend(private val context: Context) {
             check(environment.value.connectPermission && environment.value.enabled) { "请先授予连接权限并开启蓝牙" }
             adapter?.bondedDevices.orEmpty().filter { supportsClassicDiscovery(it.type) }.map {
                 TransportEndpoint(TransportType.CLASSIC_SPP, it.address, it.name)
-            }.sortedBy { it.displayName ?: it.address }
+            }.byPairedAddress()
         }.onSuccess { devices -> mutableDiscovery.update { it.copy(classic = devices, message = if (devices.isEmpty()) "暂无已配对经典设备，请前往系统蓝牙设置配对" else "配对不等于 SPP Ready，请确认目标支持 RFCOMM 服务") } }
             .onFailure { error -> mutableDiscovery.update { it.copy(message = error.message) } }
     }
@@ -284,11 +284,11 @@ class BluetoothBackend(private val context: Context) {
             if (state.systemConnectedEndpoints.any { it.address == address }) state.copy(systemHomeAddress = address) else state
         }
     }
-    fun connect(endpoint: TransportEndpoint, serviceUuid: String = "00001101-0000-1000-8000-00805f9b34fb") {
+    fun connect(endpoint: TransportEndpoint, serviceUuid: String = "00001101-0000-1000-8000-00805f9b34fb", insecure: Boolean = false) {
         stopScan(); refreshEnvironment()
         if (!environment.value.enabled || !environment.value.connectPermission) { setLink(endpoint.type, LinkState.Failed("蓝牙关闭或连接权限不足")); return }
         select(endpoint)
-        if (endpoint.type == TransportType.BLE) connectBle(endpoint) else connectSpp(endpoint, serviceUuid)
+        if (endpoint.type == TransportType.BLE) connectBle(endpoint) else connectSpp(endpoint, serviceUuid, insecure)
     }
 
     private fun setLink(type: TransportType, state: LinkState) {
@@ -457,17 +457,18 @@ class BluetoothBackend(private val context: Context) {
         setLink(TransportType.BLE, LinkState.Failed(message))
     }
 
-    private fun connectSpp(endpoint: TransportEndpoint, serviceUuid: String) {
-        if (spp?.endpoint == endpoint) return
+    private fun connectSpp(endpoint: TransportEndpoint, serviceUuid: String, insecure: Boolean) {
         val uuid = runCatching { UUID.fromString(serviceUuid) }.getOrElse { disconnect(TransportType.CLASSIC_SPP); setLink(TransportType.CLASSIC_SPP, LinkState.Failed("服务 UUID 格式错误")); return }
+        if (spp?.endpoint == endpoint && spp?.serviceUuid == uuid && spp?.insecure == insecure) return
         disconnect(TransportType.CLASSIC_SPP)
-        val session = SppSession(++generation, endpoint); spp = session
+        val session = SppSession(++generation, endpoint, uuid, insecure); spp = session
         setLink(TransportType.CLASSIC_SPP, LinkState.Connecting(endpoint))
         session.job = scope.launch {
             val timeout = scope.launch { delay(20_000); failSpp(session, "RFCOMM 连接超时（20 秒）") }
             try {
                 val socket = withContext(Dispatchers.IO) {
-                    adapter!!.getRemoteDevice(endpoint.address).createRfcommSocketToServiceRecord(uuid).also {
+                    val device = adapter!!.getRemoteDevice(endpoint.address)
+                    (if (insecure) device.createInsecureRfcommSocketToServiceRecord(uuid) else device.createRfcommSocketToServiceRecord(uuid)).also {
                         session.socket = it
                         if (spp !== session) it.close()
                     }
@@ -476,8 +477,8 @@ class BluetoothBackend(private val context: Context) {
                 withContext(Dispatchers.IO) { socket.connect() }
                 timeout.cancel()
                 if (spp !== session) return@launch
-                setLink(TransportType.CLASSIC_SPP, LinkState.Ready(endpoint, session.id))
-                event(session.id, endpoint, "READY", message = "RFCOMM socket 建立；服务 $uuid")
+                setLink(TransportType.CLASSIC_SPP, LinkState.Ready(endpoint, session.id, uuid.toString(), insecure))
+                event(session.id, endpoint, "READY", message = "RFCOMM socket 建立；服务 $uuid；insecure=$insecure")
                 withContext(Dispatchers.IO) {
                     readStreamBlocks(socket.inputStream, { isActive && spp === session }) { bytes ->
                         event(session.id, endpoint, "RX_BLOCK", bytes, "SPP 接收块，不代表协议帧")
@@ -497,7 +498,7 @@ class BluetoothBackend(private val context: Context) {
             check(spp === session) { "SPP 会话已变化" }
             val timeout = scope.launch { delay(10_000); failSpp(session, "SPP 写入超时（10 秒）") }
             try {
-                withContext(Dispatchers.IO) { session.socket!!.outputStream.write(bytes); session.socket!!.outputStream.flush() }
+                withContext(Dispatchers.IO) { session.socket!!.outputStream.write(bytes); if (!session.insecure) session.socket!!.outputStream.flush() }
                 check(spp === session) { "SPP 写入期间已断开，结果不确定" }
                 event(session.id, session.endpoint, "TX", bytes, "手动写入成功，不代表设备业务执行成功")
             } finally { timeout.cancel() }

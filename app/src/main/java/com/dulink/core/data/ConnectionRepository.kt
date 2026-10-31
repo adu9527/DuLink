@@ -19,6 +19,7 @@ class ConnectionRepository(context: Context, private val logger: SystemLogger) {
     fun refreshEnvironment() = backend.refreshEnvironment()
 
     fun startScan(reset: Boolean = true) {
+        if (sendArbiter.otaRunning.value) return
         logger.user("扫描", "开始 BLE 扫描", mapOf("reset" to reset.toString()))
         backend.startScan(reset)
     }
@@ -34,11 +35,13 @@ class ConnectionRepository(context: Context, private val logger: SystemLogger) {
     }
 
     fun discoverClassic(reset: Boolean = true) {
+        if (sendArbiter.otaRunning.value) return
         logger.user("扫描", "开始经典蓝牙搜索", mapOf("reset" to reset.toString()))
         backend.discoverClassic(reset)
     }
 
     fun pair(endpoint: TransportEndpoint) {
+        if (sendArbiter.otaRunning.value) return
         logger.user("配对", "请求系统配对", endpointFields(endpoint))
         backend.pair(endpoint)
     }
@@ -54,6 +57,7 @@ class ConnectionRepository(context: Context, private val logger: SystemLogger) {
     }
 
     fun connect(endpoint: TransportEndpoint, uuid: String = "00001101-0000-1000-8000-00805f9b34fb") {
+        if (sendArbiter.otaRunning.value) return
         logger.user(
             "连接",
             if (endpoint.type == TransportType.BLE) "连接 BLE 调试通道" else "连接 SPP 通道",
@@ -96,23 +100,48 @@ class ConnectionRepository(context: Context, private val logger: SystemLogger) {
                 if (bytes.isNotEmpty()) put("bytes", bytes.size.toString())
             },
         )
-        if (operation in listOf("write", "writeNoResponse", "descriptorWrite")) sendArbiter.manual { backend.gattOperation(path, operation, bytes) }
+        if (operation in listOf("write", "writeNoResponse", "descriptorWrite") || sendArbiter.otaRunning.value) sendArbiter.manual { backend.gattOperation(path, operation, bytes) }
         else backend.gattOperation(path, operation, bytes)
     }
 
+    internal suspend fun prepareOtaGatt(path: GattPath, operation: String) = sendArbiter.automatic("ota") {
+        backend.gattOperation(path, operation)
+    }
+
     internal suspend fun sendBound(binding: com.dulink.core.transport.ChannelBinding, bytes: ByteArray) {
-        logger.user(
-            "发送",
-            "指令通道发送",
-            mapOf(
-                "type" to binding.type.name,
-                "session" to binding.sessionId.toString(),
-                "bytes" to bytes.size.toString(),
-            ),
-        )
+        // OTA 传输由阶段日志和最终汇总记录，逐包日志会迅速写满系统日志并增加 IO 抖动。
+        if (!sendArbiter.otaRunning.value) {
+            logger.user(
+                "发送",
+                "指令通道发送",
+                mapOf(
+                    "type" to binding.type.name,
+                    "session" to binding.sessionId.toString(),
+                    "bytes" to bytes.size.toString(),
+                ),
+            )
+        }
         if (binding.type == TransportType.CLASSIC_SPP) backend.sendSpp(bytes)
         else backend.gattOperation(binding.writePath, if (binding.noResponse) "writeNoResponse" else "write", bytes)
     }
+
+    internal fun setOtaDataLogging(enabled: Boolean) = logger.setDataLoggingEnabled(enabled)
+
+    internal fun takeSuppressedOtaDataEvents(): Long = logger.suppressedDataEvents()
+
+    /** 仅已持有OTA租约的任务可显式恢复原端点，不放开页面的并发连接入口。 */
+    internal fun reconnectOta(endpoint: TransportEndpoint, uuid: String) {
+        check(sendArbiter.otaRunning.value) { "OTA 未持有通道" }
+        logger.user("OTA 恢复", "重建原连接", endpointFields(endpoint) + ("uuid" to uuid))
+        backend.connect(endpoint, uuid, insecure = false)
+    }
+
+    fun connectOta(endpoint: TransportEndpoint, uuid: String) {
+        if (sendArbiter.otaRunning.value) return
+        logger.user("OTA 连接", "连接OTA服务（Secure RFCOMM）", endpointFields(endpoint) + ("uuid" to uuid))
+        backend.connect(endpoint, uuid, insecure = false)
+    }
+    internal fun logOtaPacket(message: String, fields: Map<String, String>) = logger.log("DATA", "OTA逐包", message, fields = fields)
 
     fun observeEvents(listener: (DebugEvent) -> Unit) = backend.observeEvents(listener)
     fun eventBoundary(): Long = backend.eventBoundary()

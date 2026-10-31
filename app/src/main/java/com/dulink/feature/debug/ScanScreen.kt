@@ -56,7 +56,7 @@ import androidx.lifecycle.Lifecycle
 private const val DefaultSppUuid = "00001101-0000-1000-8000-00805f9b34fb"
 
 @Composable
-fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolean = false, pairingOnly: Boolean = false, onPaired: () -> Unit = {}, onConnected: (TransportType) -> Unit) {
+fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolean = false, pairingOnly: Boolean = false, onPaired: () -> Unit = {}, selectOnly: Boolean = false, connectOnSelect: Boolean = false, connectUuid: String = "", onConnected: (TransportType) -> Unit) {
     val discovery by model.discovery.collectAsStateWithLifecycle()
     val environment by model.environment.collectAsStateWithLifecycle()
     val classic = initialClassic
@@ -83,7 +83,7 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
     val filter = remember(query, minimumRssi) { ScanFilter(query, minimumRssi) }
     val devices = remember(sortedBle, filter) { sortedBle.filter(filter::matches) }
     val nearby = sortedNearby.filter { filter.matches(it.endpoint) }
-    val paired = (if (classic) discovery.classic else discovery.blePaired).filter { filter.matches(it) }
+    val paired = (if (classic) discovery.classic else discovery.blePaired).byPairedAddress().filter { filter.matches(it) }
     val total = if (classic) (discovery.classicNearby.map { it.endpoint.address } + discovery.classic.map { it.address }).distinct().size else (discovery.devices.map { it.endpoint.address } + discovery.blePaired.map { it.address }).distinct().size
     val visible = if (classic) (paired.map { it.address } + nearby.map { it.endpoint.address }).distinct().size else (paired.map { it.address } + devices.map { it.endpoint.address }).distinct().size
     val canAct = environment.supported && environment.enabled && environment.connectPermission &&
@@ -92,11 +92,20 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
     val link = if (classic) connection.spp else connection.ble
     val connecting = link is LinkState.Connecting || link is LinkState.Discovering
     val back = { if (expanded != null) expanded = null else onBack() }
+    val chooseDevice: (TransportEndpoint) -> Unit = { endpoint ->
+        model.select(endpoint)
+        if (connectOnSelect) {
+            val targetUuid = if (endpoint.type == TransportType.CLASSIC_SPP) connectUuid.ifBlank { DefaultSppUuid } else DefaultSppUuid
+            model.connectOta(endpoint, targetUuid)
+            onConnected(endpoint.type)
+        } else onBack()
+    }
     val scanning = discovery.scanning || discovery.classicScanning
     BackHandler(expanded != null) { expanded = null }
     DisposableEffect(Unit) { onDispose { model.stopScan() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { foreground = false; model.stopScan() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { foreground = true; model.refresh() }
+    LaunchedEffect(pairedExpanded) { if (pairedExpanded) model.refresh() }
     val currentDiscovery by rememberUpdatedState(discovery)
     LaunchedEffect(classic, canAct, foreground, refreshGeneration, discovery.pairingAddress, waitingPair, connecting) {
         countdown = 0
@@ -119,7 +128,13 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
 
     Column(Modifier.fillMaxSize().background(DlColor.Card)) {
         DlTopBar(
-            title = if (pairingOnly) "经典蓝牙设备" else if (classic) "SPP 连接设备" else "BLE 连接设备",
+            title = when {
+                selectOnly && connectOnSelect -> "连接 OTA ${if (classic) "SPP" else "BLE"} 设备"
+                selectOnly -> "选择 OTA ${if (classic) "SPP" else "BLE"} 设备"
+                pairingOnly -> "经典蓝牙设备"
+                classic -> "SPP 连接设备"
+                else -> "BLE 连接设备"
+            },
             onBack = back,
             actions = {
                 TextButton(
@@ -155,10 +170,13 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                 }
                 items(paired, key = { "paired:${it.address}" }) { endpoint ->
                     Column {
-                        DeviceRow(endpoint, null, "", expanded == endpoint.address, "已配对") { expanded = if (expanded == endpoint.address) null else endpoint.address }
-                        ExpandArea(visible = expanded == endpoint.address) {
+                        val rowKey = "paired:${endpoint.address}"
+                        DeviceRow(endpoint, null, "", expanded == rowKey, connection.deviceTag(endpoint, paired = true)) { expanded = if (expanded == rowKey) null else rowKey }
+                        ExpandArea(visible = expanded == rowKey) {
                             Column(Modifier.fillMaxWidth().background(DlColor.CardMuted).padding(DlScan.Padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (pairingOnly) {
+                                if (selectOnly) {
+                                    DlButton(if (connectOnSelect) "连接此设备" else "选择此设备", { chooseDevice(endpoint) }, modifier = Modifier.fillMaxWidth())
+                                } else if (pairingOnly) {
                                     DlButton("查看设备", onClick = { waitingPair = endpoint.address; model.pair(endpoint) }, enabled = discovery.pairingAddress == null, modifier = Modifier.fillMaxWidth(), height = 42.dp)
                                 } else {
                                     DeviceActions({ model.select(endpoint); onBack() }, { model.connect(endpoint, uuid); onConnected(endpoint.type) }, if (classic) "连接 SPP" else "连接 BLE")
@@ -224,7 +242,7 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                         }
                         Spacer(Modifier.weight(1f))
                         if (filtered) Text("$visible / $total 台", style = DlType.MonoSmall)
-                        if (!pairingOnly) {
+                        if (!pairingOnly && !selectOnly) {
                             TextButton(
                                 onClick = { advanced = !advanced },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
@@ -245,7 +263,7 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                                 label = "RFCOMM 服务 UUID",
                                 monospace = true,
                             )
-                            Text("标准串口 UUID 仅为建议，请按目标服务配置", style = DlType.Caption, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+                            Text("按目标服务填写；默认标准串口 UUID。", style = DlType.Caption, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
                         } else {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(minimumRssi?.let { "最低信号 $it dBm" } ?: "最低信号 不限制", style = DlType.Meta, modifier = Modifier.weight(1f))
@@ -254,7 +272,7 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                                 }
                             }
                             Slider(value = (minimumRssi ?: -100).toFloat(), onValueChange = { minimumRssi = it.roundToInt() }, valueRange = -100f..-30f, steps = 69, modifier = Modifier.semantics { contentDescription = "最低 RSSI，单位 dBm" })
-                            Text("只显示 RSSI ≥ 阈值的设备；数值越接近 0，信号越强", style = DlType.Caption)
+                            Text("只显示 RSSI ≥ 阈值；越接近 0 信号越强。", style = DlType.Caption)
                         }
                     }
                     if (!canAct) {
@@ -321,10 +339,13 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                 items(nearby, key = { "nearby:${it.endpoint.address}" }) { device ->
                     val endpoint = device.endpoint
                     Column {
-                        DeviceRow(endpoint, device.rssi, if (!device.seenThisRound) "本轮未发现" else "", expanded == endpoint.address, if (device.bonded) "已配对" else null) { expanded = if (expanded == endpoint.address) null else endpoint.address }
-                        ExpandArea(visible = expanded == endpoint.address) {
+                        val rowKey = "nearby:${endpoint.address}"
+                        DeviceRow(endpoint, device.rssi, if (!device.seenThisRound) "本轮未发现" else "", expanded == rowKey, connection.deviceTag(endpoint, device.bonded)) { expanded = if (expanded == rowKey) null else rowKey }
+                        ExpandArea(visible = expanded == rowKey) {
                             Column(Modifier.fillMaxWidth().background(DlColor.CardMuted).padding(DlScan.Padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (pairingOnly) {
+                                if (selectOnly) {
+                                    DlButton(if (connectOnSelect) "连接此设备" else "选择此设备", { chooseDevice(endpoint) }, modifier = Modifier.fillMaxWidth())
+                                } else if (pairingOnly) {
                                     DlButton(
                                         label = if (discovery.pairingAddress == endpoint.address) "等待系统配对…" else if (device.bonded) "查看设备" else "配对设备",
                                         onClick = { waitingPair = endpoint.address; model.pair(endpoint) },
@@ -333,7 +354,7 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                                         height = 42.dp,
                                     )
                                 } else {
-                                    Text("连接可能提示系统配对；目标是否支持 SPP 需确认", style = DlType.Caption)
+                                    Text("可能提示系统配对；SPP 支持需实测。", style = DlType.Caption)
                                     DeviceActions({ model.select(endpoint); onBack() }, { model.connect(endpoint, uuid); onConnected(TransportType.CLASSIC_SPP) }, "连接 SPP")
                                 }
                             }
@@ -359,9 +380,15 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                 items(devices, key = { "ble:${it.endpoint.address}" }) { device ->
                     Column {
                         val summary = if (!device.seenThisRound) "上轮发现 · 本轮未发现" else device.fields.firstOrNull { it.type in listOf(2, 3, 4, 5, 6, 7, 255) }?.description ?: "${device.raw.size} 字节广播 · ${device.fields.size} 个 AD 字段"
-                        DeviceRow(device.endpoint, device.rssi, summary, expanded == device.endpoint.address) { expanded = if (expanded == device.endpoint.address) null else device.endpoint.address }
-                        ExpandArea(visible = expanded == device.endpoint.address) {
-                            AdvertisementDetails(device, { model.select(device.endpoint); onBack() }, { model.connect(device.endpoint, DefaultSppUuid); onConnected(TransportType.BLE) })
+                        val rowKey = "ble:${device.endpoint.address}"
+                        DeviceRow(device.endpoint, device.rssi, summary, expanded == rowKey, connection.deviceTag(device.endpoint, discovery.blePaired.any { it.address.equals(device.endpoint.address, ignoreCase = true) })) { expanded = if (expanded == rowKey) null else rowKey }
+                        ExpandArea(visible = expanded == rowKey) {
+                            if (selectOnly) {
+                                Column(Modifier.padding(DlScan.Padding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    DlButton(if (connectOnSelect) "连接此设备" else "选择此设备", { chooseDevice(device.endpoint) }, modifier = Modifier.fillMaxWidth())
+                                    AdvertisementDetails(device, {}, {}, selectOnly = true)
+                                }
+                            } else AdvertisementDetails(device, { model.select(device.endpoint); onBack() }, { model.connect(device.endpoint, DefaultSppUuid); onConnected(TransportType.BLE) })
                         }
                         DlDivider(modifier = Modifier.padding(horizontal = DlScan.Padding))
                     }
@@ -414,7 +441,11 @@ private fun DeviceRow(endpoint: TransportEndpoint, rssi: Int?, summary: String, 
                 )
                 if (tag != null) {
                     Spacer(Modifier.width(6.dp))
-                    DlTag(tag, tone = if (tag == "已配对") DlTone.Accent else DlTone.Neutral)
+                    DlTag(tag, tone = when (tag) {
+                        "已连接" -> DlTone.Success
+                        "已配对" -> DlTone.Accent
+                        else -> DlTone.Neutral
+                    })
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -436,6 +467,12 @@ private fun DeviceRow(endpoint: TransportEndpoint, rssi: Int?, summary: String, 
     }
 }
 
+private fun ConnectionSnapshot.deviceTag(endpoint: TransportEndpoint, paired: Boolean): String? = when {
+    isEndpointConnected(endpoint) -> "已连接"
+    paired -> "已配对"
+    else -> null
+}
+
 @Composable
 private fun SignalBars(rssi: Int) {
     val active = if (rssi == 127) 0 else when { rssi >= -60 -> 4; rssi >= -75 -> 3; rssi >= -90 -> 2; else -> 1 }
@@ -455,12 +492,12 @@ private fun SignalBars(rssi: Int) {
 }
 
 @Composable
-private fun AdvertisementDetails(device: ScanDevice, onSelect: () -> Unit, onConnect: () -> Unit) {
+private fun AdvertisementDetails(device: ScanDevice, onSelect: () -> Unit, onConnect: () -> Unit, selectOnly: Boolean = false) {
     Column(
         Modifier.fillMaxWidth().background(DlColor.CardMuted).padding(DlScan.Padding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        DeviceActions(onSelect, onConnect, "连接 BLE")
+        if (!selectOnly) DeviceActions(onSelect, onConnect, "连接 BLE")
         DlDivider()
         Text("广播数据", style = DlType.Meta.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
         SelectionContainer {

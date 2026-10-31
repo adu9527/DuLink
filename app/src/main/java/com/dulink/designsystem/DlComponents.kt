@@ -163,9 +163,10 @@ fun DlRow(
     danger: Boolean = false,
     monoTitle: Boolean = false,
 ) {
+    val audit = LocalInteractionAudit.current
     Row(
         modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = auditedAction(audit, title, block = onClick)) else Modifier)
             .heightIn(min = minHeight)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -238,6 +239,7 @@ fun DlButton(
     height: Dp = 48.dp,
     dense: Boolean = false,
 ) {
+    val audit = LocalInteractionAudit.current
     val background = when (style) {
         DlButtonStyle.Primary -> DlColor.Accent
         DlButtonStyle.Tonal -> DlColor.AccentSubtle
@@ -256,7 +258,7 @@ fun DlButton(
     Row(
         modifier.heightIn(min = height).clip(shape).background(background.copy(alpha = background.alpha * alpha))
             .then(if (style == DlButtonStyle.Outline) Modifier.border(1.dp, DlColor.Divider.copy(alpha = alpha), shape) else Modifier)
-            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = auditedAction(audit, label, block = onClick)) else Modifier)
             .padding(horizontal = if (dense) 10.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -286,9 +288,10 @@ fun DlIconButton(
     iconSize: Dp = 20.dp,
     enabled: Boolean = true,
 ) {
+    val audit = LocalInteractionAudit.current
     Box(
         modifier.size(size).clip(CircleShape)
-            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = auditedAction(audit, contentDescription, block = onClick)) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription, Modifier.size(iconSize), tint = if (enabled) tint else DlColor.TextDisabled)
@@ -346,11 +349,12 @@ fun DlSearchField(
 
 @Composable
 fun DlFilterPill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val audit = LocalInteractionAudit.current
     val bg by animateColorAsState(if (selected) DlColor.AccentSubtle else DlColor.Inset, tween(150), label = "pillBg")
     val fg by animateColorAsState(if (selected) DlColor.Accent else DlColor.TextSecondary, tween(150), label = "pillFg")
     Box(
         modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(bg)
-            .then(if (enabled) Modifier.clickable(role = Role.RadioButton, onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.clickable(role = Role.RadioButton, onClick = auditedAction(audit, text, "选择筛选", onClick)) else Modifier)
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -369,6 +373,7 @@ fun DlSegmented(
     height: Dp = 38.dp,
     monospace: Boolean = true,
 ) {
+    val audit = LocalInteractionAudit.current
     Row(
         modifier.clip(RoundedCornerShape(9.dp)).background(DlColor.Inset).padding(3.dp).selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
@@ -379,7 +384,7 @@ fun DlSegmented(
             val fg by animateColorAsState(if (selected) DlColor.Accent else DlColor.TextSecondary, tween(150), label = "segFg")
             Box(
                 Modifier.weight(1f).heightIn(min = height - 6.dp).clip(RoundedCornerShape(7.dp)).background(bg)
-                    .selectable(selected, enabled = enabled, role = Role.RadioButton) { onSelect(index) }
+                    .selectable(selected, enabled = enabled, role = Role.RadioButton) { audit(label, "选择选项"); onSelect(index) }
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -401,12 +406,13 @@ fun DlSegmented(
 /** 44dp 顶部分段标签，选中项带 2dp 强调下划线。 */
 @Composable
 fun DlTabRow(tabs: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val audit = LocalInteractionAudit.current
     Column(modifier.fillMaxWidth().background(DlColor.Card)) {
         Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             tabs.forEachIndexed { index, label ->
                 val selected = index == selectedIndex
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { onSelect(index) },
+                    Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { audit(label, "切换页签"); onSelect(index) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -537,8 +543,10 @@ fun DlAlertDialog(
     danger: Boolean = false,
     text: @Composable ColumnScope.() -> Unit,
 ) {
+    val audit = LocalInteractionAudit.current
+    androidx.compose.runtime.DisposableEffect(title) { audit(title, "打开弹窗"); onDispose {} }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = auditedAction(audit, title, "关闭弹窗", onDismiss),
         shape = RoundedCornerShape(22.dp),
         containerColor = DlColor.Card,
         titleContentColor = DlColor.TextPrimary,
@@ -551,12 +559,12 @@ fun DlAlertDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = confirmEnabled) {
+            TextButton(onClick = auditedAction(audit, "$title · $confirmLabel", block = onConfirm), enabled = confirmEnabled) {
                 Text(confirmLabel, style = DlType.Button.copy(color = when { !confirmEnabled -> DlColor.TextDisabled; danger -> DlColor.Error; else -> DlColor.Accent }))
             }
         },
         dismissButton = if (dismissLabel != null) {
-            { TextButton(onClick = onDismiss) { Text(dismissLabel, style = DlType.Button.copy(color = DlColor.TextSecondary)) } }
+            { TextButton(onClick = auditedAction(audit, "$title · $dismissLabel", block = onDismiss)) { Text(dismissLabel, style = DlType.Button.copy(color = DlColor.TextSecondary)) } }
         } else null,
     )
 }
@@ -565,9 +573,11 @@ fun DlAlertDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DlSheet(onDismiss: () -> Unit, title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    val audit = LocalInteractionAudit.current
+    androidx.compose.runtime.DisposableEffect(title) { audit(title ?: "底部面板", "打开面板"); onDispose {} }
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = auditedAction(audit, title ?: "底部面板", "关闭面板", onDismiss),
         sheetState = state,
         containerColor = DlColor.Card,
         contentColor = DlColor.TextPrimary,

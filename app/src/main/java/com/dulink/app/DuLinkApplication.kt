@@ -10,15 +10,15 @@ import com.dulink.core.data.DebugPreferences
 import com.dulink.core.commands.SequenceRunner
 import com.dulink.core.logging.SystemLogger
 import com.dulink.core.model.LinkState
+import com.dulink.core.storage.AppStorage
 import kotlinx.coroutines.*
-import java.io.File
 
 /** 集中式依赖装配；正式接入平台连接时继续共享同一仓库。 */
 class DuLinkApplication : Application() {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val systemLogger by lazy {
         SystemLogger(
-            directory = File(filesDir, "system-logs"),
+            directory = AppStorage.logs(this),
             appLabel = "DuLink ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             deviceLabel = "${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} / SDK ${Build.VERSION.SDK_INT}",
         )
@@ -26,10 +26,12 @@ class DuLinkApplication : Application() {
     val connectionRepository by lazy { ConnectionRepository(this, systemLogger) }
     val commandRepository by lazy { CommandRepository(this) }
     val preferences by lazy { DebugPreferences(this) }
+    val otaRepository by lazy { com.dulink.core.data.OtaRepository(this, connectionRepository, applicationScope) }
     val sequenceRunner by lazy { SequenceRunner(applicationScope, connectionRepository.sendArbiter, commandRepository, { android.os.SystemClock.elapsedRealtime() }) }
 
     override fun onCreate() {
         super.onCreate()
+        AppStorage.migrateLegacyLogs(this)
         systemLogger.start()
         systemLogger.system(
             "应用启动",

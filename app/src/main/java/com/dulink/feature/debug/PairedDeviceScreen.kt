@@ -115,7 +115,7 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
                 },
             )
             Spacer(Modifier.height(10.dp))
-            DlNotice("系统配对或音频连接不代表调试通道就绪。BLE 端点需单独选择，SPP 需目标支持对应服务。")
+            DlNotice("系统配对不等于调试就绪；BLE/SPP 需分别连接。")
 
             DlSectionLabel("设备管理")
             DlCard {
@@ -133,7 +133,7 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Text("系统断开与取消配对需前往手机蓝牙设置完成。", style = DlType.Caption)
+            Text("断开或取消配对请到系统蓝牙设置。", style = DlType.Caption)
         }
     }
     if (uuidVisible) {
@@ -178,7 +178,7 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
                     label = "RFCOMM 服务 UUID",
                     monospace = true,
                     isError = uuidError != null,
-                    supportingText = uuidError ?: "请确认目标设备提供的 SPP 服务 UUID",
+                    supportingText = uuidError ?: "按目标设备填写",
                     singleLine = true,
                 )
                 TextButtonCompat("使用标准串口 UUID", enabled = !saving) { uuid = InputPreferences().sppUuid; uuidError = null }

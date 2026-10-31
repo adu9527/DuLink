@@ -82,7 +82,7 @@ internal fun EnvironmentActions(model: DebugViewModel, scan: Boolean, actionLabe
         when {
             !env.supported -> Text("此设备不支持蓝牙")
             !env.connectPermission || (scan && !env.scanPermission) -> {
-                Text(denial ?: "需要附近设备权限；Android 11 及以下扫描使用位置权限，仅用于蓝牙设备发现")
+                Text(denial ?: "需要附近设备权限")
                 Button(onClick = { pending = true; launcher.launch(permissions) }) { Text("授权并$actionLabel") }
                 TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }) { Text("打开应用设置") }
             }
@@ -91,7 +91,7 @@ internal fun EnvironmentActions(model: DebugViewModel, scan: Boolean, actionLabe
                 Button(onClick = { enable.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }) { Text("开启蓝牙") }
             }
             scan && !env.locationEnabled -> {
-                Text("此 Android 版本扫描需要开启位置服务")
+                Text("扫描需要开启位置服务。")
                 Button(onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Text("打开位置设置") }
             }
             else -> Button(onClick = action) { Text(actionLabel) }
@@ -162,12 +162,12 @@ fun WorkbenchScreen(model: DebugViewModel, type: TransportType, onBack: () -> Un
                 } else if (endpoint != null) EnvironmentActions(model, false, "连接") { model.connect(endpoint, uuid) }
                 TextButton(onClick = onSelect) { Text("选择 / 切换设备") }
                 TextButton(onClick = onCommands) { Text("指令集 / 序列") }
-                if (sequenceRunning) Text("序列运行中，手动写入已锁定；请在序列页暂停")
+                if (sequenceRunning) Text("序列运行中；请在序列页暂停。")
             }
             if (ble && link is LinkState.Ready) {
                 item {
                     Text("GATT 服务 · MTU ${gatt.mtu}", style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { model.operate(null, "mtu") }, enabled = !busy) { Text("请求 MTU 247（系统可能调整）") }
+                    TextButton(onClick = { model.operate(null, "mtu") }, enabled = !busy) { Text("请求 MTU 247") }
                 }
                 gatt.services.forEach { service ->
                     item(key = "service:${service.uuid}:${service.instance}") { Text("服务 #${service.instance}"); Mono(service.uuid.toString()) }
@@ -231,7 +231,7 @@ fun WorkbenchScreen(model: DebugViewModel, type: TransportType, onBack: () -> Un
                     TextButton(onClick = { model.clearLogs(); frozen = LogWindow() }) { Text("清屏") }
                     TextButton(onClick = { copy(context, filtered.joinToString("\n") { eventText(it) }) }) { Text("复制显示窗口") }
                 }
-                Text("UTF-8 按接收块预览；跨块/非法字节使用替换字符，原始 HEX 保留")
+                Text("文本按块预览；原始 HEX 保留。")
             }
             items(filtered.asReversed(), key = { it.sequence }) { event ->
                 Column(Modifier.fillMaxWidth().clickable { detail = event }.padding(vertical = 8.dp)) {
@@ -281,7 +281,7 @@ private fun SppConnectionEntry(
             Spacer(Modifier.height(24.dp))
             Text(if (connecting) "正在建立串口连接" else if (link is LinkState.Failed) "连接未成功" else "连接串口设备", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
             Spacer(Modifier.height(10.dp))
-            Text("连接成功后，即可发送指令、查看收发消息", style = MaterialTheme.typography.bodyMedium, color = DlColor.WorkbenchSecondary, textAlign = TextAlign.Center)
+            Text("连接后可收发数据。", style = MaterialTheme.typography.bodyMedium, color = DlColor.WorkbenchSecondary, textAlign = TextAlign.Center)
             Spacer(Modifier.height(28.dp))
             if (endpoint != null) {
                 Surface(color = DlColor.Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -310,7 +310,7 @@ private fun SppConnectionEntry(
                 }
                 if (configuration) {
                     OutlinedTextField(uuid, onUuid, label = { Text("RFCOMM 服务 UUID") }, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                    Text("默认使用标准串口 UUID，可按目标设备的服务修改", style = MaterialTheme.typography.bodySmall, color = DlColor.WorkbenchSecondary, modifier = Modifier.padding(top = 8.dp))
+                    Text("默认标准串口 UUID，可修改。", style = MaterialTheme.typography.bodySmall, color = DlColor.WorkbenchSecondary, modifier = Modifier.padding(top = 8.dp))
                 }
             }
             TextButton(onClick = onCommands) { Text("管理指令集 / 序列") }

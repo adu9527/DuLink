@@ -31,6 +31,7 @@ class DebugViewModel(private val repository: ConnectionRepository) : ViewModel()
     fun searchClassic() = repository.discoverClassic()
     fun select(endpoint: TransportEndpoint) = repository.select(endpoint)
     fun connect(endpoint: TransportEndpoint, uuid: String) = repository.connect(endpoint, uuid)
+    fun connectOta(endpoint: TransportEndpoint, uuid: String) = repository.connectOta(endpoint, uuid)
     fun disconnect(type: TransportType) = repository.disconnect(type)
     fun clearLogs() = repository.clearLogs()
     fun operate(path: GattPath?, operation: String, input: String = "", encoding: InputEncoding = InputEncoding.HEX, ending: LineEnding = LineEnding.NONE) = perform {

@@ -89,7 +89,7 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                     .padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                DlNotice("完整校验后保存；可编辑单条命令及序列步骤。删除被引用命令时需同时修改引用。")
+                DlNotice("保存前会校验；删除被序列引用的命令需先移除引用。")
                 DlTextField(
                     value = text.orEmpty(),
                     onValueChange = { text = it },
@@ -188,7 +188,7 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                             }
                             if (runner.phase == "PAUSED") {
                                 Spacer(Modifier.height(8.dp))
-                                Text("手动发送已开放；自动响应不回填。重新发送可能重复执行，迟到 ACK 仍可能混淆。", style = DlType.Caption)
+                                Text("自动响应不回填；重发可能重复执行。", style = DlType.Caption)
                                 Spacer(Modifier.height(6.dp))
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     DlButton("重试当前步骤", onClick = { model.resume(ResumeChoice.RETRY) }, style = DlButtonStyle.Outline, height = 34.dp)
@@ -228,7 +228,7 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                         )
                         if (showBinding) {
                             Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("BLE 先在工作页订阅响应特征值。会话切换后请重新绑定。", style = DlType.Caption)
+                                Text("需先在 GATT 页订阅接收端点；切换会话后重新绑定。", style = DlType.Caption)
                                 DlSegmented(
                                     options = listOf("BLE", "SPP"),
                                     selectedIndex = if (type == TransportType.BLE) 0 else 1,
@@ -346,7 +346,7 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                     }
                     item {
                         Text("序列", style = DlType.RowTitle, modifier = Modifier.padding(top = 6.dp))
-                        Text("默认超时停止、不重试。CONTINUE 和重试可能误归属迟到响应或重复执行。", style = DlType.Caption)
+                        Text("默认超时停止、不重试；重试可能重复执行。", style = DlType.Caption)
                     }
                     items(selected.sequences, key = { "sequence:${it.id}" }) { sequence ->
                         DlCard(contentPadding = PaddingValues(12.dp)) {
@@ -393,7 +393,7 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                 Text("ID ${set.id}", style = DlType.MonoSmall)
                 Text("${set.commands.size} 指令 / ${set.sequences.size} 序列 · ${set.transportScope ?: "通用传输"}", style = DlType.Caption)
                 if (conflict) {
-                    DlNotice("存在相同 ID，默认另存副本。更新将替换完整内容。", tone = DlTone.Warning)
+                    DlNotice("ID 已存在；默认另存副本，更新会覆盖原内容。", tone = DlTone.Warning)
                     DlTextField(value = copyName, onValueChange = { copyName = it }, label = "副本名称")
                     Text(
                         if (update) "改为另存副本" else "改为更新现有指令集",

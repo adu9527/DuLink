@@ -8,11 +8,15 @@ data class TransportEndpoint(
     val displayName: String?,
 )
 
+/** 配对列表固定按地址排序，不随名称、RSSI、连接状态或系统集合枚举顺序改变。 */
+fun List<TransportEndpoint>.byPairedAddress(): List<TransportEndpoint> =
+    sortedWith(compareBy<TransportEndpoint> { it.address.uppercase(java.util.Locale.ROOT) }.thenBy { it.type.name })
+
 sealed interface LinkState {
     data object Disconnected : LinkState
     data class Connecting(val endpoint: TransportEndpoint) : LinkState
     data class Discovering(val phase: String) : LinkState
-    data class Ready(val endpoint: TransportEndpoint, val sessionId: Long = 0) : LinkState
+    data class Ready(val endpoint: TransportEndpoint, val sessionId: Long = 0, val serviceUuid: String? = null, val insecure: Boolean = false) : LinkState
     data object Disconnecting : LinkState
     data class Failed(val message: String) : LinkState
 }
@@ -42,6 +46,14 @@ data class ConnectionSnapshot(
         ?: classicConnectedEndpoints.firstOrNull()
     val isHomeConnected: Boolean get() = homeEndpoint != null
     val homeEndpoint: TransportEndpoint? get() = systemHomeEndpoint
+
+    /** 列表的连接状态按端点匹配，系统连接与对应调试通道 Ready 均可显示已连接。 */
+    fun isEndpointConnected(endpoint: TransportEndpoint): Boolean {
+        fun TransportEndpoint.matches() = type == endpoint.type && address.equals(endpoint.address, ignoreCase = true)
+        val link = if (endpoint.type == TransportType.BLE) ble else spp
+        return systemConnectedEndpoints.any { it.matches() } ||
+            (link is LinkState.Ready && link.endpoint.matches())
+    }
 
     fun withSystemConnections(endpoints: List<TransportEndpoint>): ConnectionSnapshot {
         val unique = endpoints.distinctBy { it.type to it.address }

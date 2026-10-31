@@ -34,8 +34,8 @@ internal fun ConnectionErrorNotice(message: String, modifier: Modifier = Modifie
         Icon(AlertGlyph, null, Modifier.padding(top = 1.dp).size(15.dp), tint = DlColor.Error)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text("连接异常", style = DlType.Meta.copy(color = DlColor.Error, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
-            Text("请确认设备可连接后重试", style = DlType.Caption)
+            Text("连接失败", style = DlType.Meta.copy(color = DlColor.Error, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+            Text("请确认设备后重试", style = DlType.Caption)
             Text(
                 "查看详情",
                 style = DlType.Caption.copy(color = DlColor.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),

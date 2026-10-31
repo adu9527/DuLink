@@ -18,10 +18,18 @@ class SendArbiter {
     private val mutex = Mutex()
     private val mutableRunning = MutableStateFlow(false)
     val running = mutableRunning.asStateFlow()
-    suspend fun reserve() = mutex.withLock { check(!mutableRunning.value) { "已有序列运行" }; mutableRunning.value = true }
-    suspend fun release() = mutex.withLock { mutableRunning.value = false }
-    suspend fun <T> manual(action: suspend () -> T): T = mutex.withLock { check(!mutableRunning.value) { "序列运行中，请先暂停后手动发送" }; action() }
-    suspend fun <T> automatic(action: suspend () -> T): T = mutex.withLock { check(mutableRunning.value) { "序列已暂停" }; action() }
+    private val mutableOta = MutableStateFlow(false)
+    val otaRunning = mutableOta.asStateFlow()
+    private var owner: String? = null
+    suspend fun reserve(owner: String = "sequence") = mutex.withLock {
+        check(this.owner == null) { "已有序列或 OTA 任务占用通道" }
+        this.owner = owner; mutableRunning.value = true; mutableOta.value = owner == "ota"
+    }
+    suspend fun release(owner: String = "sequence") = mutex.withLock {
+        if (this.owner == owner) { this.owner = null; mutableRunning.value = false; mutableOta.value = false }
+    }
+    suspend fun <T> manual(action: suspend () -> T): T = mutex.withLock { check(owner == null) { "序列或 OTA 运行中，暂不能手动操作" }; action() }
+    suspend fun <T> automatic(owner: String = "sequence", action: suspend () -> T): T = mutex.withLock { check(this.owner == owner) { "任务已暂停或通道所有权已变化" }; action() }
 }
 
 interface SequenceTransport {

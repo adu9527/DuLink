@@ -1,5 +1,6 @@
 # 本地设计资料与协作规则
-/[Dd][Oo][Cc]/
+/[Dd][Oo][Cc]/*
+!/Doc/.gitkeep
 /[Dd][Oo][Cc][Ss]/
 **/[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
 

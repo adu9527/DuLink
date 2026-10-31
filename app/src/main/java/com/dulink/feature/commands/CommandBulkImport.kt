@@ -150,10 +150,7 @@ fun BulkImportActions(
                     placeholder = "例如：XX 耳机产测指令",
                     singleLine = true,
                 )
-                Text(
-                    "命令按 HEX 解析，空格可省略；导入后可进入测试模式，按备注点击发送。",
-                    style = DlType.Caption,
-                )
+                Text("空格可省略；导入后可在测试模式点击发送。", style = DlType.Caption)
             },
         )
     }
@@ -167,7 +164,7 @@ fun BulkImportActions(
             dismissLabel = null,
             text = {
                 Text(message, style = DlType.BodySecondary)
-                Text("CSV 需要两列：备注,命令；JSON 支持数组或 { \"commands\": [...] }。", style = DlType.Caption)
+                Text("CSV：备注,命令；JSON：数组或 commands 对象。", style = DlType.Caption)
             },
         )
     }
@@ -175,18 +172,15 @@ fun BulkImportActions(
     if (help) {
         DlSheet(onDismiss = { help = false }, title = "批量指令格式与模板") {
             Text("CSV · 两列", style = DlType.RowTitle)
-            Text("第一列备注，第二列 HEX 命令；第一行可写表头“备注,命令”，也可以直接写数据。", style = DlType.Caption)
+            Text("两列：备注、HEX 命令；表头可选。", style = DlType.Caption)
             DlCodeBlock("备注,命令\n查询电量百分比,55 AA CC 05 00 00 55")
             Spacer(Modifier.height(10.dp))
             Text("JSON · 数组或 commands 对象", style = DlType.RowTitle)
-            Text("每项包含 remark 与 command；command 为 HEX，空格可省略。", style = DlType.Caption)
+            Text("每项包含 remark 和 command；command 为 HEX。", style = DlType.Caption)
             DlCodeBlock(
                 "[\n  {\n    \"remark\": \"查询电量百分比\",\n    \"command\": \"55 AA CC 05 00 00 55\"\n  }\n]",
             )
-            Text(
-                "最多 200 条；导入的指令统一按 HEX、无换行保存，传输范围设为通用。",
-                style = DlType.Caption,
-            )
+            Text("最多 200 条；按 HEX、无换行保存，传输范围通用。", style = DlType.Caption)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DlButton(

@@ -119,7 +119,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
             if (!logTab) {
                 LazyColumn(Modifier.weight(1f).background(DlColor.Card), contentPadding = PaddingValues(bottom = 24.dp)) {
                     if (gatt.services.isEmpty()) {
-                        item { DlEmptyState(BluetoothLineGlyph, "未发现 GATT 服务", body = "确认外设已启动服务表，或断开后重新连接") }
+                        item { DlEmptyState(BluetoothLineGlyph, "未发现 GATT 服务", body = "确认外设已开启服务，或重新连接") }
                     }
                     gatt.services.forEach { service ->
                         val id = "${service.uuid}:${service.instance}"
@@ -240,7 +240,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                     modifier = Modifier.fillMaxWidth().background(DlColor.Card).padding(horizontal = 16.dp, vertical = 4.dp),
                 )
                 LazyColumn(Modifier.weight(1f).background(DlColor.Card), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    if (events.isEmpty()) item { DlEmptyState(TerminalGlyph, "暂无调试日志", body = "在服务列表中读取特征值或订阅通知") }
+                    if (events.isEmpty()) item { DlEmptyState(TerminalGlyph, "暂无调试日志", body = "读取特征值或订阅通知后显示") }
                     items(events.asReversed(), key = { it.sequence }) { event ->
                         LogRow(event) { detail = event }
                         DlDivider(startPadding = 16.dp)
@@ -263,7 +263,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("当前 MTU", style = DlType.RowTitle)
-                        Text("实际值由系统与外设协商决定", style = DlType.Caption)
+                        Text("由系统与外设协商", style = DlType.Caption)
                     }
                     Text("${gatt.mtu}", style = DlType.Mono.copy(fontSize = 15.sp))
                 }
@@ -276,7 +276,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                 DlDivider()
                 DlRow(
                     "日志上限 2000 条",
-                    subtitle = if (logHelp) "暂停仅影响展示，接收继续。原始数据和完整 UUID 可在日志详情查看、复制。" else "查看日志保留与暂停规则",
+                    subtitle = if (logHelp) "暂停只停显示，接收继续。" else "查看日志规则",
                     onClick = { logHelp = !logHelp },
                     showChevron = false,
                     trailing = { DlChevron(logHelp) },
@@ -378,7 +378,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                         DlButton("取消订阅", onClick = { model.operate(activeTarget, "unsubscribe") }, enabled = enabled, style = DlButtonStyle.Ghost, height = 42.dp)
                     }
                 }
-                if (cccd) Text("CCCD 请通过特征值的订阅操作修改", style = DlType.Caption)
+                if (cccd) Text("请通过订阅操作修改 CCCD。", style = DlType.Caption)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = DlColor.Accent, trackColor = DlColor.Inset)
                 feedback?.let { raw ->
                     val failure = raw.contains("状态码") || raw.contains("失败") || raw.contains("异常") || raw.contains("超时")

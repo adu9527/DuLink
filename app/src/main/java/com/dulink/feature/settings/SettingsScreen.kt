@@ -1,15 +1,16 @@
 package com.dulink.feature.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -25,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dulink.BuildConfig
@@ -36,39 +38,21 @@ import com.dulink.core.logging.SystemLogger
 import com.dulink.core.logging.formatBytes
 import com.dulink.core.model.InputEncoding
 import com.dulink.core.model.LineEnding
+import com.dulink.core.storage.AppStorage
 import com.dulink.designsystem.*
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onCommands: () -> Unit) {
     val values by preferences.values.collectAsStateWithLifecycle(InputPreferences())
     val theme by preferences.theme.collectAsStateWithLifecycle(ThemeMode.SYSTEM)
     val stats by logger.stats.collectAsStateWithLifecycle()
+    val loggingFailure by logger.failure.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
     var clearConfirm by rememberSaveable { mutableStateOf(false) }
-    var exporting by remember { mutableStateOf(false) }
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        exporting = true
-        scope.launch {
-            val result = runCatching {
-                context.contentResolver.openOutputStream(uri, "wt")?.use { output -> logger.exportText(output) }
-                    ?: error("无法写入所选文件")
-            }
-            exporting = false
-            result.onSuccess { bytes ->
-                snackbar.showSnackbar("系统日志已导出（${formatBytes(bytes)}）")
-            }.onFailure {
-                snackbar.showSnackbar("导出失败：${it.message ?: "未知错误"}")
-            }
-        }
-    }
     LaunchedEffect(Unit) { logger.refreshStats() }
     val open: (Intent) -> Unit = { intent ->
         runCatching { context.startActivity(intent) }.onFailure {
@@ -123,35 +107,43 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
                 DlCard {
                     DlRow("主题", value = theme.label, onClick = { selection = "theme" })
                 }
-                DlSectionLabel("诊断与日志", trailing = "总量上限 100 MB")
+                DlSectionLabel("诊断与日志", trailing = "总量上限 100 MiB")
+                loggingFailure?.let { DlNotice(it, tone = DlTone.Danger) }
                 DlCard {
                     DlRow(
                         "系统日志",
-                        subtitle = if (stats.isEmpty) "暂无日志；操作、连接与收发会记录在这里"
-                        else "${stats.files} 个分片 · ${stats.sizeText} · 仅本机保存",
-                    )
-                    DlDivider(startPadding = 14.dp)
-                    DlRow(
-                        "导出系统日志",
-                        subtitle = "合并为可读 TXT，经系统文件选择器保存",
-                        value = if (exporting) "导出中…" else "TXT",
-                        onClick = if (exporting) null else {
-                            {
-                                logger.user("日志", "选择导出系统日志")
-                                exportLauncher.launch("dulink-logs-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())}.txt")
-                            }
-                        },
+                        subtitle = if (stats.isEmpty) "暂无日志"
+                        else "${stats.files} 个日志文件 · ${stats.sizeText} · UTF-8 TXT",
                     )
                     DlDivider(startPadding = 14.dp)
                     DlRow(
                         "清除日志缓存",
-                        subtitle = "仅清理日志，不影响指令集与运行记录",
+                        subtitle = "不影响指令集和运行记录",
                         danger = !stats.isEmpty,
                         onClick = if (stats.isEmpty) null else { { clearConfirm = true; logger.user("日志", "打开清除确认") } },
                     )
+                    DlDivider(startPadding = 14.dp)
+                    DlRow(
+                        "应用存储目录",
+                        subtitle = "点此复制路径",
+                        value = "复制",
+                        onClick = {
+                            val path = AppStorage.displayPath(context)
+                            context.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newPlainText("DuLink 存储目录", path))
+                            scope.launch { snackbar.showSnackbar("路径已复制：$path") }
+                        },
+                    )
+                    SelectionContainer {
+                        Text(
+                            AppStorage.displayPath(context),
+                            style = DlType.MonoMicro.copy(lineHeight = 15.sp),
+                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                        )
+                    }
                 }
                 Text(
-                    "单个日志分片达到 2 MB 自动切换；总量达到 100 MB 后按时间删除最旧日志。导出为单个 TXT 文件。",
+                    "日志每片最多 2 MiB，总量 100 MiB，超限删除最旧文件。OTA 只记录阶段和总用时；固件保存在 bin 目录。",
                     style = DlType.Caption,
                     modifier = Modifier.padding(start = 2.dp, top = 8.dp, end = 2.dp),
                 )
@@ -188,7 +180,7 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
                             DlTag("v${BuildConfig.VERSION_NAME}", tone = DlTone.Neutral)
                         }
                         Text(stringResource(R.string.about_body), style = DlType.BodySecondary, modifier = Modifier.padding(top = 8.dp))
-                        DlNotice("系统配对和音频连接与调试通道独立。OTA 将在后续版本提供。", modifier = Modifier.padding(top = 4.dp))
+                        DlNotice("系统配对不等于调试通道；OTA 完成后需重启核对版本。", modifier = Modifier.padding(top = 4.dp))
                     }
                     "theme" -> ThemeMode.entries.forEach { mode ->
                         ChoiceRow(mode.label, theme == mode) {
@@ -240,10 +232,10 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
             dismissLabel = "取消",
             text = {
                 Text(
-                    "将删除 ${stats.files} 个分片，共 ${formatBytes(stats.bytes)}。日志用于排查问题，清除后无法恢复。",
+                    "将删除 ${stats.files} 个文件，共 ${formatBytes(stats.bytes)}。清除后无法恢复。",
                     style = DlType.BodySecondary,
                 )
-                DlNotice("指令集、运行记录、连接配置和设置不受影响；清除后会记录一条新的日志清理记录。", tone = DlTone.Warning)
+                DlNotice("不影响指令集、运行记录和设置。", tone = DlTone.Warning)
             },
         )
     }

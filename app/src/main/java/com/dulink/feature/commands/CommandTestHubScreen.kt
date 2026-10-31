@@ -85,12 +85,12 @@ fun CommandTestHubScreen(
                 if (!ready) {
                     Spacer(Modifier.height(10.dp))
                     DlNotice(
-                        "请先在 $scopeLabel 工作页连接目标设备。测试页会按当前会话发送，不会自动重连。",
+                        "请先在 $scopeLabel 工作页连接设备；测试页不会自动重连。",
                         tone = DlTone.Warning,
                     )
                 } else if (transport == TransportType.BLE) {
                     Spacer(Modifier.height(10.dp))
-                    DlNotice("BLE 需要在测试页选择写入端点；接收端点必须已在 GATT 工作页订阅。")
+                    DlNotice("BLE 需在测试页选择写入端点，并先在 GATT 页订阅接收端点。")
                 }
             }
             Spacer(Modifier.height(12.dp))
