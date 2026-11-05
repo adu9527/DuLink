@@ -218,12 +218,23 @@ fun DlStatusChip(label: String, modifier: Modifier = Modifier, tone: DlTone = Dl
     }
 }
 
+/**
+ * 小标签。`filled = true` 用状态色实心底 + 反色文字，
+ * 只留给"当前生效"的状态（如已连接），静态标签仍用浅底，避免层级混淆。
+ */
 @Composable
-fun DlTag(text: String, modifier: Modifier = Modifier, tone: DlTone = DlTone.Neutral) {
+fun DlTag(text: String, modifier: Modifier = Modifier, tone: DlTone = DlTone.Neutral, filled: Boolean = false) {
     Text(
         text,
-        modifier = modifier.clip(RoundedCornerShape(5.dp)).background(toneBackground(tone)).padding(horizontal = 6.dp, vertical = 2.dp),
-        style = DlType.Micro.copy(color = toneForeground(tone), fontSize = 10.sp, letterSpacing = 0.15.sp),
+        modifier = modifier.clip(RoundedCornerShape(5.dp))
+            .background(if (filled) toneForeground(tone) else toneBackground(tone))
+            .padding(horizontal = if (filled) 7.dp else 6.dp, vertical = 2.dp),
+        style = DlType.Micro.copy(
+            color = if (filled) DlColor.Card else toneForeground(tone),
+            fontSize = if (filled) 10.5.sp else 10.sp,
+            letterSpacing = 0.15.sp,
+            fontWeight = if (filled) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+        ),
         maxLines = 1,
     )
 }
@@ -637,5 +648,35 @@ fun DlNotice(text: String, modifier: Modifier = Modifier, tone: DlTone = DlTone.
         Icon(if (tone == DlTone.Danger) AlertGlyph else InfoGlyph, null, Modifier.padding(top = 1.dp).size(15.dp), tint = toneForeground(tone))
         Spacer(Modifier.width(8.dp))
         Text(text, style = DlType.Meta.copy(color = if (tone == DlTone.Neutral) DlColor.TextSecondary else toneForeground(tone), lineHeight = 18.sp))
+    }
+}
+
+/**
+ * 紧凑浮层提示：深色底、最多三行、右上角可关闭。
+ *
+ * 比 Material 默认 Snackbar 更窄更矮，避免在字节终端和测试模式里遮挡输入区与指令网格；
+ * 只用于错误、未连接等需要即时告知的信息，成功动作不再弹层。
+ */
+@Composable
+fun DlSnackbar(message: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(10.dp)).background(DlColor.SnackBarBg),
+    ) {
+        Text(
+            message,
+            modifier = Modifier.padding(start = 12.dp, end = 26.dp, top = 7.dp, bottom = 7.dp),
+            style = DlType.Meta.copy(color = DlColor.SnackBarText, fontSize = 12.sp, lineHeight = 16.sp),
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        DlIconButton(
+            CloseGlyph,
+            "关闭提示",
+            onDismiss,
+            modifier = Modifier.align(Alignment.TopEnd).padding(2.dp),
+            size = 20.dp,
+            iconSize = 10.dp,
+            tint = DlColor.SnackBarText.copy(alpha = 0.75f),
+        )
     }
 }

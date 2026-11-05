@@ -14,19 +14,23 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -41,6 +45,8 @@ import com.dulink.core.model.*
 import com.dulink.core.transport.ChannelBinding
 import com.dulink.designsystem.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -80,15 +86,27 @@ fun CommandTestScreen(
     val scopeLabel = if (transport == TransportType.BLE) "BLE" else "SPP"
     val scopeMatches = set == null || set.transportScope == null || set.transportScope == scopeLabel
     var showBind by remember { mutableStateOf(false) }
+    var clearedThrough by rememberSaveable { mutableStateOf(0L) }
+    var looping by remember { mutableStateOf(false) }
+    var intervalMs by rememberSaveable { mutableStateOf(300L) }
+    var intervalMenu by remember { mutableStateOf(false) }
+    var customInterval by remember { mutableStateOf("") }
+    var showCustomInterval by remember { mutableStateOf(false) }
+    var loopIndex by remember { mutableStateOf(-1) }
+    var loopRound by remember { mutableStateOf(0) }
+    var showLoopConfirm by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
 
-    val events = remember(logs, transport, sessionId) {
+    val events = remember(logs, transport, sessionId, clearedThrough) {
         logs.events.filter { event ->
-            event.transport == transport && event.session == sessionId &&
+            event.transport == transport && event.session == sessionId && event.sequence > clearedThrough &&
                 event.kind in setOf("TX", "RX_BLOCK", "NOTIFICATION", "INDICATION", "READ", "DESCRIPTOR_READ", "ERROR")
         }
     }
     val canSend = ready && bindingValid && scopeMatches && !running
+    val canLoop by rememberUpdatedState(canSend)
+    val currentInterval by rememberUpdatedState(intervalMs)
 
     LaunchedEffect(sessionId, transport, binding) {
         if (transport == TransportType.CLASSIC_SPP && sessionId != null && !bindingValid) {
@@ -98,10 +116,35 @@ fun CommandTestScreen(
     LaunchedEffect(events.lastOrNull()?.sequence) {
         if (events.isNotEmpty()) listState.scrollToItem(events.lastIndex)
     }
+    // 循环发送时让指令网格跟随当前项，用户不用自己上下找现在发到哪条。
+    LaunchedEffect(looping, loopIndex) {
+        if (looping && loopIndex >= 0) gridState.scrollToItem(loopIndex)
+    }
     LaunchedEffect(feedback) {
         val text = feedback
         if (text.isNotBlank() && listOf("失败", "超时", "绑定", "请先", "不支持", "状态码", "错误", "失效", "已断开").any { text.contains(it) }) {
             snackbar.showSnackbar(text)
+        }
+    }
+    // 循环发送：按指令集顺序逐条发送，等本次发送完成后再等一个间隔；离开页面或关掉开关即停止。
+    LaunchedEffect(looping, setId) {
+        if (!looping) { loopIndex = -1; return@LaunchedEffect }
+        val target = set ?: return@LaunchedEffect
+        try {
+            loopRound = 0
+            while (isActive) {
+                loopRound++
+                for (index in target.commands.indices) {
+                    if (!isActive) break
+                    loopIndex = index
+                    if (!canLoop) { looping = false; break }
+                    model.send(target, target.commands[index]).join()
+                    delay(currentInterval)
+                }
+                if (!looping) break
+            }
+        } finally {
+            loopIndex = -1
         }
     }
 
@@ -144,7 +187,6 @@ fun CommandTestScreen(
             return
         }
         model.send(set!!, command)
-        scope.launch { snackbar.showSnackbar("发送：${command.label}", duration = SnackbarDuration.Short) }
     }
 
     if (set == null) {
@@ -153,6 +195,11 @@ fun CommandTestScreen(
             DlEmptyState(TerminalGlyph, "指令集不存在", body = "可能已被删除，返回重新选择")
         }
         return
+    }
+
+    // 循环会连续执行全部指令；命中动作类指令时先让用户确认，避免误触恢复出厂或关机。
+    val riskyCommands = set.commands.map { it.label }.filter { label ->
+        listOf("恢复出厂", "关机", "复位", "擦除", "清除").any { label.contains(it) }
     }
 
     Box(Modifier.fillMaxSize().background(DlColor.Page)) {
@@ -193,13 +240,13 @@ fun CommandTestScreen(
                 DlTag("${events.size} 条")
                 Spacer(Modifier.weight(1f))
                 if (events.isNotEmpty()) {
-                    Text(
-                        "导出",
-                        style = DlType.Caption.copy(color = DlColor.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
-                            exportLauncher.launch(defaultChatFileName(set.name))
-                        }.padding(horizontal = 6.dp, vertical = 4.dp),
-                    )
+                    SmallAction(CloseGlyph, "清空") {
+                        clearedThrough = logs.events.lastOrNull()?.sequence ?: clearedThrough
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    SmallAction(DownloadGlyph, "导出") {
+                        exportLauncher.launch(defaultChatFileName(set.name))
+                    }
                 }
             }
             Box(Modifier.weight(0.30f).fillMaxWidth().background(DlColor.CardMuted)) {
@@ -239,8 +286,73 @@ fun CommandTestScreen(
                         style = DlType.Caption,
                     )
                 }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DlButton(
+                        if (looping) "停止循环" else "循环发送",
+                        onClick = {
+                            if (looping) looping = false
+                            else if (riskyCommands.isEmpty()) looping = true
+                            else showLoopConfirm = true
+                        },
+                        style = if (looping) DlButtonStyle.Danger else DlButtonStyle.Tonal,
+                        leading = if (looping) PauseGlyph else PlayGlyph,
+                        dense = true,
+                        height = 32.dp,
+                        enabled = looping || canSend,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box {
+                        Row(
+                            Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(DlColor.Inset)
+                                .clickable(enabled = !looping, role = Role.Button) { intervalMenu = true }
+                                .padding(horizontal = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "间隔 ${intervalMs}ms",
+                                style = DlType.Caption.copy(color = if (looping) DlColor.TextDisabled else DlColor.TextSecondary),
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            DlChevron(false, tint = DlColor.TextTertiary)
+                        }
+                        DropdownMenu(intervalMenu, { intervalMenu = false }) {
+                            listOf(100L, 200L, 300L, 500L, 1000L).forEach { value ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "$value ms",
+                                            style = DlType.Body.copy(color = if (value == intervalMs) DlColor.Accent else DlColor.TextPrimary),
+                                        )
+                                    },
+                                    onClick = { intervalMs = value; intervalMenu = false },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("自定义…", style = DlType.Body) },
+                                onClick = {
+                                    intervalMenu = false
+                                    customInterval = intervalMs.toString()
+                                    showCustomInterval = true
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (looping) {
+                        Text(
+                            "${(loopIndex + 1).coerceAtLeast(1)}/${set.commands.size} · 第 $loopRound 轮",
+                            style = DlType.MonoMicro,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
+                    state = gridState,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -249,16 +361,61 @@ fun CommandTestScreen(
                     gridItems(set.commands, key = { it.id }) { command ->
                         CommandKey(
                             label = command.label,
-                            enabled = canSend,
+                            enabled = canSend && !looping,
+                            active = looping && loopIndex == set.commands.indexOf(command),
                             onClick = { send(command) },
                         )
                     }
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp).padding(bottom = 12.dp)) { data ->
+            DlSnackbar(data.visuals.message, onDismiss = { data.dismiss() })
+        }
     }
 
+    if (showLoopConfirm) {
+        DlAlertDialog(
+            title = "循环发送全部指令？",
+            onDismiss = { showLoopConfirm = false },
+            confirmLabel = "开始",
+            onConfirm = { showLoopConfirm = false; looping = true },
+            dismissLabel = "取消",
+            text = {
+                Text(
+                    "将按列表顺序连续发送「${set.name}」的全部 ${set.commands.size} 条指令，间隔 ${intervalMs} ms，直到点「停止循环」。",
+                    style = DlType.BodySecondary,
+                )
+                DlNotice(
+                    "其中包含动作类指令：${riskyCommands.joinToString("、")}；执行后设备可能重启或断链。",
+                    tone = DlTone.Warning,
+                )
+            },
+        )
+    }
+    if (showCustomInterval) {
+        val value = customInterval.toLongOrNull()
+        DlAlertDialog(
+            title = "发送间隔",
+            onDismiss = { showCustomInterval = false },
+            confirmLabel = "确定",
+            confirmEnabled = value != null && value in 50..60_000,
+            onConfirm = {
+                value?.let { intervalMs = it }
+                showCustomInterval = false
+            },
+            dismissLabel = "取消",
+            text = {
+                DlTextField(
+                    value = customInterval,
+                    onValueChange = { customInterval = it.filter(Char::isDigit).take(5) },
+                    label = "毫秒",
+                    supportingText = "50–60000 ms，默认 300 ms",
+                    singleLine = true,
+                )
+            },
+        )
+    }
     if (showBind) {
         BindBleSheet(
             model = model,
@@ -315,26 +472,49 @@ private fun TestChannelBar(
 }
 
 @Composable
-private fun CommandKey(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun CommandKey(label: String, enabled: Boolean, active: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape)
-            .background(DlColor.Card)
-            .border(1.dp, DlColor.Divider, shape)
+            .background(if (active) DlColor.AccentSubtle else DlColor.Card)
+            .border(1.dp, if (active) DlColor.Accent else DlColor.Divider, shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.45f)
+            .alpha(if (enabled || active) 1f else 0.45f)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
-            style = DlType.RowTitle.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
+            style = DlType.RowTitle.copy(
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
+                color = if (active) DlColor.Accent else DlColor.TextPrimary,
+            ),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(4.dp))
-        Icon(SendGlyph, null, Modifier.size(13.dp), tint = DlColor.TextTertiary)
+        Icon(SendGlyph, null, Modifier.size(13.dp), tint = if (active) DlColor.Accent else DlColor.TextTertiary)
+    }
+}
+
+/** 列表头部的紧凑动作按钮，保证至少 32dp 触控高度。 */
+@Composable
+private fun SmallAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(DlColor.Inset)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(13.dp), tint = DlColor.TextSecondary)
+        Spacer(Modifier.width(4.dp))
+        Text(
+            label,
+            style = DlType.Caption.copy(color = DlColor.TextSecondary, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+            maxLines = 1,
+        )
     }
 }
 

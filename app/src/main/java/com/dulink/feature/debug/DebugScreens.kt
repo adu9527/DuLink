@@ -121,19 +121,39 @@ fun WorkbenchScreen(model: DebugViewModel, type: TransportType, onBack: () -> Un
     val logs by model.logs.collectAsStateWithLifecycle()
     val ble = type == TransportType.BLE
     val link = if (ble) connection.ble else connection.spp
+    var uuid by rememberSaveable { mutableStateOf(SPP_UUID) }
+    LaunchedEffect(preferences.sppUuid) { uuid = preferences.sppUuid }
     if (ble && link is LinkState.Ready) {
         BleGattScreen(model, link, onBack, onSelect, onCommands, onTest)
         return
     }
-    if (!ble && link is LinkState.Ready) {
-        SppTerminalScreen(model, link, onBack, onSelect, onCommands, onTest)
-        return
+    if (!ble) {
+        // 终端视图粘性：连接成功后即使断链或重连，也留在终端页，不再被迫退回连接页。
+        var terminal by remember { mutableStateOf(false) }
+        LaunchedEffect(link) { if (link is LinkState.Ready) terminal = true }
+        val current = (link as? LinkState.Ready)?.endpoint ?: connection.sppEndpoint
+        if ((terminal || link is LinkState.Ready) && current != null) {
+            SppTerminalScreen(
+                model,
+                current,
+                link,
+                onBack,
+                onSelect,
+                onCommands,
+                onTest = onTest,
+                onReconnect = {
+                    // 系统回连后原 RFCOMM socket 已失效：直接重建通道，不必退出页面再点连接。
+                    app.systemLogger.user("连接", "重连 SPP 通道", mapOf("address" to current.address))
+                    model.disconnect(TransportType.CLASSIC_SPP)
+                    model.connect(current, uuid)
+                },
+            )
+            return
+        }
     }
     val actual = when (link) { is LinkState.Ready -> link.endpoint; is LinkState.Connecting -> link.endpoint; else -> null }
     val selected = if (ble) connection.bleEndpoint else connection.sppEndpoint
     val endpoint = actual ?: selected
-    var uuid by rememberSaveable { mutableStateOf(SPP_UUID) }
-    LaunchedEffect(preferences.sppUuid) { uuid = preferences.sppUuid }
     if (!ble && link !is LinkState.Ready) {
         SppConnectionEntry(model, link, endpoint, uuid, { uuid = it }, onBack, onSelect, onCommands) { scope.launch { runCatching { app.preferences.uuid(uuid) } } }
         return

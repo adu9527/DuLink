@@ -3,7 +3,9 @@ package com.dulink.app
 import android.app.Application
 import android.os.Build
 import android.os.Process
+import androidx.core.content.edit
 import com.dulink.BuildConfig
+import com.dulink.core.commands.BesK3Template
 import com.dulink.core.data.ConnectionRepository
 import com.dulink.core.data.CommandRepository
 import com.dulink.core.data.DebugPreferences
@@ -12,6 +14,10 @@ import com.dulink.core.logging.SystemLogger
 import com.dulink.core.model.LinkState
 import com.dulink.core.storage.AppStorage
 import kotlinx.coroutines.*
+
+private const val SEED_BES_K3 = "seed.bes_k3.v1"
+private const val CLEAN_LEGACY_SAMPLE = "clean.legacy_sample.v1"
+private const val LEGACY_SAMPLE_NAME = "合成示例（请按真实协议修改）"
 
 /** 集中式依赖装配；正式接入平台连接时继续共享同一仓库。 */
 class DuLinkApplication : Application() {
@@ -42,7 +48,30 @@ class DuLinkApplication : Application() {
         observeConnectionState()
         observeEnvironment()
         observeScanning()
-        applicationScope.launch { runCatching { commandRepository.initialize() } }
+        applicationScope.launch {
+            val initialized = runCatching { commandRepository.initialize() }.isSuccess
+            if (initialized) runCatching { migrateContent() }
+        }
+    }
+
+    /**
+     * 一次性内容迁移：
+     * 1. 删除早期版本遗留的合成示例指令集；
+     * 2. 写入内置 BES K3 产测指令（只写一次，用户删除后不再补回）。
+     */
+    private suspend fun migrateContent() {
+        val flags = getSharedPreferences("dulink-flags", MODE_PRIVATE)
+        if (!flags.getBoolean(CLEAN_LEGACY_SAMPLE, false)) {
+            runCatching { commandRepository.deleteSetsByName(LEGACY_SAMPLE_NAME) }.onSuccess { count ->
+                if (count > 0) systemLogger.user("指令集", "清理历史合成示例", mapOf("count" to count.toString()))
+                flags.edit { putBoolean(CLEAN_LEGACY_SAMPLE, true) }
+            }
+        }
+        if (flags.getBoolean(SEED_BES_K3, false)) return
+        runCatching { commandRepository.ensureSeed(BesK3Template.toCommandSet()) }.onSuccess { seeded ->
+            if (seeded) systemLogger.user("指令集", "写入内置 ${BesK3Template.SET_NAME}")
+            flags.edit { putBoolean(SEED_BES_K3, true) }
+        }
     }
 
     private fun observeConnectionState() {

@@ -43,7 +43,11 @@ class DebugViewModel(private val repository: ConnectionRepository) : ViewModel()
         if (mutableBusy.value) return
         mutableBusy.value = true
         viewModelScope.launch {
-            try { action(); mutableFeedback.value = success; mutableNotices.emit(success) }
+            try {
+                action()
+                // 成功只更新页内状态，不弹 Snackbar：发送是高频动作，黑色提示会一直遮挡日志和输入区。
+                mutableFeedback.value = success
+            }
             catch (e: CancellationException) {
                 mutableFeedback.value = "操作超时或取消；BLE 操作超时后请显式重连"
                 throw e

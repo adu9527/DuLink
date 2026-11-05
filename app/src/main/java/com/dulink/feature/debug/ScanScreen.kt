@@ -68,7 +68,7 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
     var foreground by remember { mutableStateOf(true) }
     var refreshGeneration by remember { mutableIntStateOf(0) }
     var countdown by remember { mutableIntStateOf(0) }
-    var pairedExpanded by rememberSaveable { mutableStateOf(false) }
+    var pairedExpanded by rememberSaveable { mutableStateOf(true) }
     var waitingPair by remember { mutableStateOf<String?>(null) }
     val connection by model.connection.collectAsStateWithLifecycle()
     var sortedNearby by remember { mutableStateOf(discovery.classicNearby) }
@@ -441,11 +441,17 @@ private fun DeviceRow(endpoint: TransportEndpoint, rssi: Int?, summary: String, 
                 )
                 if (tag != null) {
                     Spacer(Modifier.width(6.dp))
-                    DlTag(tag, tone = when (tag) {
-                        "已连接" -> DlTone.Success
-                        "已配对" -> DlTone.Accent
-                        else -> DlTone.Neutral
-                    })
+                    // 已连接是当前生效状态，用实心标签；已配对只是历史关系，保持浅底。
+                    val connected = tag == "已连接"
+                    DlTag(
+                        tag,
+                        tone = when {
+                            connected -> DlTone.Success
+                            tag == "已配对" -> DlTone.Accent
+                            else -> DlTone.Neutral
+                        },
+                        filled = connected,
+                    )
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

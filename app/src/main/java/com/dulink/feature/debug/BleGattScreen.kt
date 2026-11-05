@@ -248,7 +248,9 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp).padding(bottom = 8.dp)) { data ->
+            DlSnackbar(data.visuals.message, onDismiss = { data.dismiss() })
+        }
     }
     if (settings) {
         DlSheet(onDismiss = { settings = false }, title = "BLE 设置") {

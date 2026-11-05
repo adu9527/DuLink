@@ -42,6 +42,41 @@ class CommandRepository(private val context: Context, databaseName: String = "co
     }
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { initialized.await(); dao.deleteSet(id); refresh() }
 
+    /**
+     * 按名称删除指令集，用于清理早期版本遗留的合成示例。
+     * 名称需完整匹配，避免误删用户自建集合。
+     * @return 删除数量。
+     */
+    suspend fun deleteSetsByName(name: String): Int = withContext(Dispatchers.IO) {
+        initialized.await()
+        val targets = dao.sets().filter { document ->
+            runCatching { CommandCodec.decode(document.json).name == name }.getOrDefault(false)
+        }
+        if (targets.isEmpty()) return@withContext 0
+        database.runInTransaction { targets.forEach { dao.deleteSet(it.id) } }
+        refresh()
+        targets.size
+    }
+
+    /**
+     * 首次启动写入内置指令集。
+     *
+     * 已有同 ID 集合、或本机已达 50 组上限时跳过；不覆盖任何用户数据。
+     * @return 是否真的写入。
+     */
+    suspend fun ensureSeed(set: CommandSet): Boolean = withContext(Dispatchers.IO) {
+        initialized.await()
+        val existing = dao.sets()
+        if (existing.any { it.id == set.id } || existing.size >= 50) return@withContext false
+        val encoded = CommandCodec.encode(set)
+        require(encoded.toByteArray().size <= CommandCodec.MAX_FILE) { "内置指令集超过 1 MiB" }
+        database.runInTransaction {
+            dao.putSet(CommandDocument().apply { id = set.id; json = encoded })
+        }
+        refresh()
+        true
+    }
+
     /** 把 SPP 手动输入的一条命令追加到已有指令集。 */
     suspend fun appendCommand(
         setId: String,

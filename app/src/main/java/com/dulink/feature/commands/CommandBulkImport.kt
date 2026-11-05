@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dulink.core.commands.BesK3Template
 import com.dulink.core.commands.BulkCommand
 import com.dulink.core.commands.BulkFormat
 import com.dulink.core.commands.CommandSet
@@ -170,22 +171,28 @@ fun BulkImportActions(
     }
 
     if (help) {
+        val sample = BesK3Template.commands.take(2)
         DlSheet(onDismiss = { help = false }, title = "批量指令格式与模板") {
+            DlNotice("模板即 BES K3 产测指令 ${BesK3Template.commands.size} 条，导出后可直接导入。")
+            Spacer(Modifier.height(10.dp))
             Text("CSV · 两列", style = DlType.RowTitle)
             Text("两列：备注、HEX 命令；表头可选。", style = DlType.Caption)
-            DlCodeBlock("备注,命令\n查询电量百分比,55 AA CC 05 00 00 55")
+            DlCodeBlock(buildString {
+                append("备注,命令\n")
+                sample.forEach { append(it.remark).append(',').append(it.command).append('\n') }
+            }.trimEnd())
             Spacer(Modifier.height(10.dp))
             Text("JSON · 数组或 commands 对象", style = DlType.RowTitle)
             Text("每项包含 remark 和 command；command 为 HEX。", style = DlType.Caption)
             DlCodeBlock(
-                "[\n  {\n    \"remark\": \"查询电量百分比\",\n    \"command\": \"55 AA CC 05 00 00 55\"\n  }\n]",
+                "[\n  {\n    \"remark\": \"${sample.first().remark}\",\n    \"command\": \"${sample.first().command}\"\n  }\n]",
             )
             Text("最多 200 条；按 HEX、无换行保存，传输范围通用。", style = DlType.Caption)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DlButton(
                     "导出 CSV 模板",
-                    onClick = { help = false; csvTemplate.launch("dulink-commands-template.csv") },
+                    onClick = { help = false; csvTemplate.launch("dulink-bes-k3-template.csv") },
                     style = DlButtonStyle.Tonal,
                     dense = true,
                     height = 40.dp,
@@ -193,7 +200,7 @@ fun BulkImportActions(
                 )
                 DlButton(
                     "导出 JSON 模板",
-                    onClick = { help = false; jsonTemplate.launch("dulink-commands-template.json") },
+                    onClick = { help = false; jsonTemplate.launch("dulink-bes-k3-template.json") },
                     style = DlButtonStyle.Tonal,
                     dense = true,
                     height = 40.dp,

@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,6 +15,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -56,7 +57,16 @@ enum class TerminalFilter(val label: String) {
 }
 
 @Composable
-fun SppTerminalScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> Unit, onSelect: () -> Unit, onCommands: () -> Unit, onTest: () -> Unit = {}) {
+fun SppTerminalScreen(
+    model: DebugViewModel,
+    endpoint: TransportEndpoint,
+    link: LinkState,
+    onBack: () -> Unit,
+    onSelect: () -> Unit,
+    onCommands: () -> Unit,
+    onTest: () -> Unit = {},
+    onReconnect: () -> Unit = {},
+) {
     val context = LocalContext.current
     val app = context.applicationContext as DuLinkApplication
     val preferences by app.preferences.values.collectAsStateWithLifecycle(InputPreferences())
@@ -64,6 +74,8 @@ fun SppTerminalScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () 
     val logs by model.logs.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val running by model.sequenceRunning.collectAsStateWithLifecycle()
+    val ready = link as? LinkState.Ready
+    val connected = ready != null
     var input by rememberSaveable { mutableStateOf("") }
     var encoding by rememberSaveable { mutableStateOf(InputEncoding.HEX) }
     var ending by rememberSaveable { mutableStateOf(LineEnding.NONE) }
@@ -86,10 +98,15 @@ fun SppTerminalScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () 
     val snackbar = remember { SnackbarHostState() }
     val list = rememberLazyListState()
     val window = if (paused) frozen else logs
-    val events = remember(window, filter, ready.sessionId) {
-        window.events.filter { it.transport == TransportType.CLASSIC_SPP && it.session == ready.sessionId && filter.accepts(it) }
+    // 重连期间会话号会变；保留上一次会话，断开后日志不突然清空。
+    var shownSession by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(ready?.sessionId) { ready?.sessionId?.let { shownSession = it } }
+    val session = ready?.sessionId ?: shownSession
+    val events = remember(window, filter, session) {
+        window.events.filter {
+            it.transport == TransportType.CLASSIC_SPP && (session == null || it.session == session) && filter.accepts(it)
+        }
     }
-    val shortcuts = remember(sets) { sets.filter { it.transportScope == null || it.transportScope == "SPP" }.flatMap { set -> set.commands.map { set.name to it } }.take(30) }
     LaunchedEffect(preferences.encoding, preferences.ending) { encoding = preferences.encoding; ending = preferences.ending }
     LaunchedEffect(Unit) { model.notices.collect { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it, duration = SnackbarDuration.Short) } }
     LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { scrolling -> if (scrolling) follow = !list.canScrollForward } }
@@ -150,18 +167,33 @@ fun SppTerminalScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () 
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(BluetoothLineGlyph, null, Modifier.size(15.dp), tint = DlColor.Accent)
+                Icon(
+                    BluetoothLineGlyph, null, Modifier.size(15.dp),
+                    tint = if (connected) DlColor.Accent else DlColor.TextTertiary,
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    ready.endpoint.displayName ?: ready.endpoint.address,
+                    endpoint.displayName ?: endpoint.address,
                     style = DlType.RowTitle.copy(fontSize = 14.sp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Box(Modifier.size(5.dp).background(DlColor.Connected, CircleShape))
-                Spacer(Modifier.width(5.dp))
-                Text("已连接", style = DlType.Caption.copy(color = DlColor.TextSecondary))
+                when (link) {
+                    is LinkState.Ready -> {
+                        Box(Modifier.size(5.dp).background(DlColor.Connected, CircleShape))
+                        Spacer(Modifier.width(5.dp))
+                        Text("已连接", style = DlType.Caption.copy(color = DlColor.TextSecondary))
+                    }
+                    is LinkState.Connecting -> {
+                        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = DlColor.Accent)
+                        Spacer(Modifier.width(5.dp))
+                        Text("正在重连", style = DlType.Caption.copy(color = DlColor.Accent))
+                    }
+                    LinkState.Disconnecting -> Text("断开中", style = DlType.Caption.copy(color = DlColor.TextSecondary))
+                    is LinkState.Failed -> Text("已断开", style = DlType.Caption.copy(color = DlColor.Error))
+                    else -> Text("未连接", style = DlType.Caption.copy(color = DlColor.TextTertiary))
+                }
             }
             DlDivider()
             Row(
@@ -244,19 +276,14 @@ fun SppTerminalScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () 
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ShortcutChip("指令集", true, true, onCommands)
-                        shortcuts.forEach { (_, command) ->
-                            ShortcutChip("填入 · ${command.label}", false, !busy && !running) {
-                                input = command.payload
-                                encoding = InputEncoding.valueOf(command.encoding)
-                                ending = LineEnding.valueOf(command.lineEnding)
-                                scope.launch { snackbar.showSnackbar("已填入，尚未发送") }
-                            }
-                        }
+                        ManageCommandsEntry(onCommands)
+                        Spacer(Modifier.weight(1f))
+                        ToolPill(PlayGlyph, "测试模式", enabled = !running, onClick = onTest)
+                        Spacer(Modifier.width(6.dp))
+                        ToolPill(RefreshGlyph, "重连 SPP", enabled = !busy && !running && link !is LinkState.Connecting, onClick = onReconnect)
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DlEncodingSelector(encoding, { encoding = it; saveFormat() }, Modifier.weight(1f), enabled = !busy && !running)
@@ -288,52 +315,73 @@ fun SppTerminalScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () 
                             minLines = 1,
                             maxLines = 3,
                             trailingIcon = {
-                                DlIconButton(
-                                    BookmarkGlyph,
-                                    "保存为指令",
-                                    { openSaveDialog() },
-                                    size = 32.dp,
-                                    iconSize = 18.dp,
-                                    enabled = input.isNotBlank() && !busy && !running,
-                                    tint = if (input.isNotBlank()) DlColor.Accent else DlColor.TextDisabled,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    // 长命令逐字删除太慢，这里给一个一键清空；禁用态与输入框保持一致。
+                                    DlIconButton(
+                                        CloseGlyph,
+                                        "清空发送框",
+                                        { input = "" },
+                                        size = 30.dp,
+                                        iconSize = 15.dp,
+                                        enabled = input.isNotEmpty() && !busy && !running,
+                                        tint = DlColor.TextTertiary,
+                                    )
+                                    DlIconButton(
+                                        BookmarkGlyph,
+                                        "保存为指令",
+                                        { openSaveDialog() },
+                                        size = 30.dp,
+                                        iconSize = 17.dp,
+                                        enabled = input.isNotBlank() && !busy && !running,
+                                        tint = if (input.isNotBlank()) DlColor.Accent else DlColor.TextDisabled,
+                                    )
+                                }
                             },
                         )
                         Box(
                             Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))
-                                .background(if (input.isNotBlank() && !busy && !running) DlColor.Accent else DlColor.Inset)
-                                .clickable(enabled = input.isNotBlank() && !busy && !running, role = Role.Button) { model.send(input, encoding, ending) },
+                                .background(if (input.isNotBlank() && !busy && !running && connected) DlColor.Accent else DlColor.Inset)
+                                .clickable(enabled = input.isNotBlank() && !busy && !running, role = Role.Button) {
+                                    if (connected) model.send(input, encoding, ending)
+                                    else scope.launch { snackbar.showSnackbar("SPP 未连接，请先点“重连 SPP”") }
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 SendGlyph, "发送数据", Modifier.size(19.dp),
-                                tint = if (input.isNotBlank() && !busy && !running) DlColor.OnAccent else DlColor.TextDisabled,
+                                tint = if (input.isNotBlank() && !busy && !running && connected) DlColor.OnAccent else DlColor.TextDisabled,
                             )
                         }
                     }
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 152.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp).padding(bottom = 150.dp)) { data ->
+            DlSnackbar(data.visuals.message, onDismiss = { data.dismiss() })
+        }
     }
     if (settings) {
         DlSheet(onDismiss = { settings = false }, title = "终端设置") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(ready.endpoint.displayName ?: "名称未获取", style = DlType.RowTitle)
-                        Text(ready.endpoint.address, style = DlType.MonoSmall)
-                        Text("SPP · 会话 ${ready.sessionId}", style = DlType.Caption)
+                        Text(endpoint.displayName ?: "名称未获取", style = DlType.RowTitle)
+                        Text(endpoint.address, style = DlType.MonoSmall)
+                        Text("SPP · 会话 ${session ?: "—"}", style = DlType.Caption)
                     }
-                    DlTag("已连接", tone = DlTone.Success)
+                    DlTag(
+                        if (connected) "已连接" else "未连接",
+                        tone = if (connected) DlTone.Success else DlTone.Neutral,
+                        filled = connected,
+                    )
                 }
                 DlDivider()
-                DlSheetAction(LinkGlyph, "切换设备") {
+                DlSheetAction(LinkGlyph, "切换设备", subtitle = "选中并连接新设备后再断开当前通道") {
                     settings = false
-                    model.disconnect(TransportType.CLASSIC_SPP)
+                    // 不预先断开：保持旧通道可用，连接新设备时由 connect() 替换旧 socket。
                     onSelect()
                 }
-                DlSheetAction(TerminalGlyph, "管理指令集 / 序列") {
+                DlSheetAction(TerminalGlyph, "管理产测指令序列") {
                     settings = false
                     onCommands()
                 }
@@ -481,28 +529,44 @@ private fun MessageBubble(event: DebugEvent, textPreview: Boolean, onClick: () -
     }
 }
 
+/** 指令集入口：只保留一个带图标的小胶囊，不再罗列可填入的普通命令。 */
 @Composable
-private fun ShortcutChip(label: String, accent: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun ManageCommandsEntry(onClick: () -> Unit) {
     Row(
         Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp))
-            .background(if (accent) DlColor.AccentSubtle else DlColor.Inset)
-            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 10.dp),
+            .background(DlColor.AccentSubtle)
+            .clickable(role = Role.Button, onClickLabel = "管理产测指令序列", onClick = onClick)
+            .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(TerminalGlyph, null, Modifier.size(14.dp), tint = DlColor.Accent)
+        Spacer(Modifier.width(5.dp))
         Text(
-            label,
+            "管理产测指令序列",
             style = DlType.Meta.copy(
-                color = when {
-                    !enabled -> DlColor.TextDisabled
-                    accent -> DlColor.Accent
-                    else -> DlColor.TextSecondary
-                },
+                color = DlColor.Accent,
                 fontSize = 12.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
             ),
-            overflow = TextOverflow.Ellipsis,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 150.dp),
         )
+    }
+}
+
+@Composable
+private fun ToolPill(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val foreground = if (enabled) DlColor.TextSecondary else DlColor.TextDisabled
+    Row(
+        Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(DlColor.Inset)
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(14.dp), tint = foreground)
+        Spacer(Modifier.width(5.dp))
+        Text(label, style = DlType.Meta.copy(color = foreground, fontSize = 12.sp), maxLines = 1)
     }
 }
 

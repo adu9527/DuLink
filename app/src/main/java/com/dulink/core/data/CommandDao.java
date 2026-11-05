@@ -15,5 +15,5 @@ public interface CommandDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) void putRun(RunDocument document);
     @Query("UPDATE sequence_runs SET status = 'INTERRUPTED' WHERE status IN ('ACTIVE', 'PAUSED')") void interruptRuns();
     @Query("DELETE FROM sequence_runs WHERE id NOT IN (SELECT id FROM sequence_runs ORDER BY startedAt DESC LIMIT 100)") void trimRuns();
-    @Query("DELETE FROM sequence_runs WHERE status NOT IN ('ACTIVE', 'PAUSED')") void clearRuns();
+    @Query("DELETE FROM sequence_runs") void clearRuns();
 }

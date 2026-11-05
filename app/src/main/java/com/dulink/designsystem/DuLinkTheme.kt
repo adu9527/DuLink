@@ -52,6 +52,8 @@ private class DlPalette {
     val SignalWeak = Color(0xFFB42318)
     val Error = Color(0xFFB42318)
     val Scrim = Color(0x66000000)
+    val SnackBarBg = Color(0xFF23262E)
+    val SnackBarText = Color(0xFFF5F6F8)
 }
 
 /** 深色值沿用设计指南 v1.5 已确认的工作页色板，并补齐层级与对比度。 */
@@ -82,6 +84,8 @@ private class DlDarkPalette {
     val SignalWeak = Color(0xFFFFB4AB)
     val Error = Color(0xFFFFB4AB)
     val Scrim = Color(0x99000000)
+    val SnackBarBg = Color(0xFF2E333D)
+    val SnackBarText = Color(0xFFE5E7EB)
 }
 
 private val LocalDarkTheme = staticCompositionLocalOf { false }
@@ -123,6 +127,8 @@ object DlColor {
     val Error @Composable get() = if (d) dark.Error else light.Error
     val ErrorSubtle @Composable get() = if (d) dark.ErrorSubtle else light.ErrorSubtle
     val Scrim @Composable get() = if (d) dark.Scrim else light.Scrim
+    val SnackBarBg @Composable get() = if (d) dark.SnackBarBg else light.SnackBarBg
+    val SnackBarText @Composable get() = if (d) dark.SnackBarText else light.SnackBarText
 }
 
 /** 扫描工具页的密度规则；独立于冻结首页。 */

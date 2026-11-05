@@ -34,6 +34,7 @@ import com.dulink.core.commands.*
 import com.dulink.core.data.ImportChoice
 import com.dulink.core.model.*
 import com.dulink.designsystem.*
+import kotlinx.coroutines.delay
 
 @Composable
 fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack: () -> Unit, onTest: (String) -> Unit) {
@@ -60,6 +61,15 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
     var editCommand by remember { mutableStateOf<Command?>(null) }
     var exportSet by remember { mutableStateOf<CommandSet?>(null) }
     var draftInput by rememberSaveable { mutableStateOf("") }
+    var confirmClear by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+    LaunchedEffect(feedback) {
+        if (feedback.isBlank()) return@LaunchedEffect
+        // 反馈固定在顶栏下方展示，避免用户滚到列表中部时看不到操作结果。
+        notice = feedback
+        delay(4000)
+        if (notice == feedback) notice = ""
+    }
     LaunchedEffect(draft) { draftInput = draft?.payload.orEmpty() }
     val context = LocalContext.current
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::read) }
@@ -83,6 +93,9 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                 else onBack()
             },
         )
+        if (notice.isNotEmpty()) {
+            DlNotice(notice, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
         if (text != null) {
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState())
@@ -149,7 +162,6 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                         )
                     }
                 }
-                if (feedback.isNotEmpty()) item { DlNotice(feedback) }
                 runner.record?.let { record ->
                     item {
                         DlCard(contentPadding = PaddingValues(14.dp)) {
@@ -202,16 +214,27 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                 }
                 if (showHistory) {
                     item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("运行记录", style = DlType.RowTitle, modifier = Modifier.weight(1f))
                             Text("最近 100 次", style = DlType.Caption)
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                "清理",
-                                style = DlType.Caption.copy(color = DlColor.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button, onClick = model::clearHistory).padding(horizontal = 6.dp, vertical = 4.dp),
+                            DlButton(
+                                "清空",
+                                onClick = { confirmClear = true },
+                                style = DlButtonStyle.Tonal,
+                                leading = ClearGlyph,
+                                dense = true,
+                                height = 34.dp,
+                                enabled = !running && runs.isNotEmpty(),
                             )
                         }
+                    }
+                    if (runs.isEmpty()) item {
+                        Text(
+                            "暂无运行记录",
+                            style = DlType.Caption,
+                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 10.dp),
+                        )
                     }
                     items(runs, key = { "run:${it.id}" }) { run ->
                         HistoricalRun(run)
@@ -377,6 +400,20 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                 }
             }
         }
+    }
+    if (confirmClear) {
+        DlAlertDialog(
+            title = "清空运行记录？",
+            onDismiss = { confirmClear = false },
+            confirmLabel = "清空",
+            danger = true,
+            onConfirm = { model.clearHistory(); confirmClear = false },
+            dismissLabel = "取消",
+            text = {
+                Text("将删除本机全部 ${runs.size} 条序列运行记录，不可恢复。", style = DlType.BodySecondary)
+                Text("指令集与序列定义不受影响。", style = DlType.Caption)
+            },
+        )
     }
     preview?.let { set ->
         val conflict = sets.any { it.id == set.id }

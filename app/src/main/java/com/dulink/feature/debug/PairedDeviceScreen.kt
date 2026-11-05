@@ -89,26 +89,34 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
             }
 
             DlSectionLabel("调试通道")
+            // 默认不高亮任何通道，用户点哪个就点亮哪个；已就绪只影响副标题文案。
+            var pickedChannel by rememberSaveable { mutableStateOf<TransportType?>(null) }
+            val bleReady = connection.ble is LinkState.Ready
+            val sppReady = connection.spp is LinkState.Ready
             ChannelTile(
                 icon = BluetoothLineGlyph,
                 title = "BLE 调试",
-                caption = "选择 BLE 端点并浏览 GATT",
-                primary = true,
+                caption = if (bleReady) "打开 GATT 调试" else "选择 BLE 端点并浏览 GATT",
+                primary = pickedChannel == TransportType.BLE,
                 enabled = endpoint != null,
-                onClick = onBle,
+                onClick = {
+                    pickedChannel = TransportType.BLE
+                    onBle()
+                },
             )
             Spacer(Modifier.height(8.dp))
             ChannelTile(
                 icon = TerminalGlyph,
                 title = "SPP 串口",
                 caption = when {
-                    connection.spp is LinkState.Ready -> "打开字节终端"
+                    sppReady -> "打开字节终端"
                     endpoint?.type == TransportType.BLE -> "选择经典蓝牙端点"
                     else -> "连接当前设备"
                 },
-                primary = false,
+                primary = pickedChannel == TransportType.CLASSIC_SPP,
                 enabled = endpoint != null,
                 onClick = {
+                    pickedChannel = TransportType.CLASSIC_SPP
                     if (endpoint?.type == TransportType.CLASSIC_SPP && connection.spp !is LinkState.Ready) {
                         uuid = InputPreferences().sppUuid; uuidError = null; uuidVisible = true
                     } else onSpp()

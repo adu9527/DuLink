@@ -167,6 +167,7 @@ class CommandsViewModel(private val app: DuLinkApplication) : ViewModel() {
     fun clearHistory() = work {
         app.systemLogger.user("序列", "清理运行记录")
         app.commandRepository.clearHistory()
+        mutableFeedback.value = "运行记录已清空"
     }
 
     private fun work(action: suspend () -> Unit) = viewModelScope.launch {
