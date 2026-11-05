@@ -23,12 +23,13 @@ class DebugViewModel(private val repository: ConnectionRepository) : ViewModel()
     private val mutableBusy = MutableStateFlow(false)
     val busy = mutableBusy.asStateFlow()
     fun refresh() = repository.refreshEnvironment()
-    fun scan() = repository.startScan()
-    fun scanRound(classic: Boolean, reset: Boolean) { if (classic) repository.discoverClassic(reset) else repository.startScan(reset) }
+    fun scan() { repository.startScan() }
+    /** 返回 null 表示已提交给平台；否则是未启动的原因（含配额不足的等待秒数）。 */
+    fun scanRound(classic: Boolean): String? = if (classic) repository.discoverClassic() else repository.startScan()
     fun pair(endpoint: TransportEndpoint) = repository.pair(endpoint)
     fun stopScan() = repository.stopScan()
     fun classic() = repository.loadClassic()
-    fun searchClassic() = repository.discoverClassic()
+    fun searchClassic() { repository.discoverClassic() }
     fun select(endpoint: TransportEndpoint) = repository.select(endpoint)
     fun connect(endpoint: TransportEndpoint, uuid: String) = repository.connect(endpoint, uuid)
     fun connectOta(endpoint: TransportEndpoint, uuid: String) = repository.connectOta(endpoint, uuid)

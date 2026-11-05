@@ -12,6 +12,9 @@
     <string name="ota_caption">固件升级</string>
     <string name="ble_caption">GATT 调试</string>
     <string name="spp_caption">串口指令</string>
+    <string name="feature_ota">OTA 固件升级</string>
+    <string name="feature_ble">BLE 调试</string>
+    <string name="feature_spp">SPP 串口</string>
     <string name="understood">知道了</string>
     <string name="select_device">选择设备</string>
     <string name="about">关于 DuLink</string>

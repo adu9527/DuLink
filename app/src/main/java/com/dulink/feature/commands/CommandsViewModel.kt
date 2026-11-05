@@ -102,12 +102,14 @@ class CommandsViewModel(private val app: DuLinkApplication) : ViewModel() {
         app.systemLogger.user("指令集", "导出 JSON", mapOf("name" to set.name, "uri" to uri.toString()))
     }
 
-    fun bind(type: TransportType, write: GattPath?, receive: GattPath?, noResponse: Boolean) = work {
+    fun bind(type: TransportType, write: GattPath?, receive: GattPath?, noResponse: Boolean, quiet: Boolean = false) = work {
         val link = if (type == TransportType.BLE) connection.value.ble else connection.value.spp
         check(link is LinkState.Ready) { "请先在工作页连接通道" }
         val binding = ChannelBinding(type, link.sessionId, write, receive, noResponse)
         check(DebugByteChannel(app.connectionRepository, binding).valid()) { "请选择有效写入端点及已订阅接收端点" }
-        mutableBinding.value = binding; mutableFeedback.value = "已绑定当前会话；切换会话后需重新绑定"
+        mutableBinding.value = binding
+        // 自动绑定时不刷提示条，避免从 SPP 进入就弹一条"已绑定"。
+        if (!quiet) mutableFeedback.value = "已绑定当前会话；切换会话后需重新绑定"
         app.systemLogger.user(
             "指令通道",
             "绑定当前会话",

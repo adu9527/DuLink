@@ -36,9 +36,7 @@ fun OtaVendorScreen(onBack: () -> Unit, onBes: () -> Unit) {
         ) {
             Spacer(Modifier.height(10.dp))
             Text("选择芯片方案", style = DlType.PageTitle)
-            Spacer(Modifier.height(5.dp))
-            Text("目前仅接入 BES 恒玄方案。", style = DlType.BodySecondary)
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
             DlCard {
                 Row(
                     Modifier.fillMaxWidth()

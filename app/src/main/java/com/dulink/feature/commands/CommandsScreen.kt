@@ -55,7 +55,7 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
     var write by remember { mutableStateOf<GattPath?>(null) }
     var receive by remember { mutableStateOf<GattPath?>(null) }
     var noResponse by rememberSaveable { mutableStateOf(false) }
-    var showBinding by rememberSaveable { mutableStateOf(initialType != null) }
+    var showBinding by rememberSaveable { mutableStateOf(initialType == TransportType.BLE) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<CommandSet?>(null) }
     var editCommand by remember { mutableStateOf<Command?>(null) }
@@ -71,6 +71,14 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
         if (notice == feedback) notice = ""
     }
     LaunchedEffect(draft) { draftInput = draft?.payload.orEmpty() }
+    // SPP 只有一个 socket，进入指令集页即自动绑定当前会话，省掉一次手动点击。
+    LaunchedEffect(initialType, connection.spp, binding) {
+        if (initialType != TransportType.CLASSIC_SPP) return@LaunchedEffect
+        val link = connection.spp
+        if (link is LinkState.Ready && binding?.sessionId != link.sessionId) {
+            model.bind(TransportType.CLASSIC_SPP, null, null, false, quiet = true)
+        }
+    }
     val context = LocalContext.current
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::read) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> if (uri != null) exportSet?.let { model.export(uri, it) } }
@@ -244,14 +252,19 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                     DlCard {
                         DlRow(
                             "通道绑定",
-                            subtitle = binding?.let { "${if (it.type == TransportType.BLE) "BLE" else "SPP"} · 会话 ${it.sessionId}" } ?: "未绑定，发送前需绑定当前会话",
+                            subtitle = binding?.let { "${if (it.type == TransportType.BLE) "BLE" else "SPP"} · 会话 ${it.sessionId}" }
+                                ?: if (type == TransportType.CLASSIC_SPP) "SPP 未连接，返回 SPP 页连接后自动绑定" else "未绑定，发送前需绑定当前会话",
                             onClick = { showBinding = !showBinding },
                             showChevron = false,
                             trailing = { DlChevron(showBinding) },
                         )
                         if (showBinding) {
                             Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("需先在 GATT 页订阅接收端点；切换会话后重新绑定。", style = DlType.Caption)
+                                Text(
+                                    if (type == TransportType.BLE) "需先在 GATT 页订阅接收端点；切换会话后重新绑定。"
+                                    else "SPP 使用当前会话，无需选择端点；切换设备后重新进入本页即可。",
+                                    style = DlType.Caption,
+                                )
                                 DlSegmented(
                                     options = listOf("BLE", "SPP"),
                                     selectedIndex = if (type == TransportType.BLE) 0 else 1,

@@ -84,7 +84,8 @@ fun List<ClassicDiscoveryDevice>.withDiscovered(device: ClassicDiscoveryDevice):
     val old = this[index]
     return toMutableList().also { it[index] = device.copy(endpoint = device.endpoint.copy(displayName = device.endpoint.displayName ?: old.endpoint.displayName), rssi = device.rssi ?: old.rssi) }
 }
-data class DiscoveryState(val scanning: Boolean = false, val devices: List<ScanDevice> = emptyList(), val classic: List<TransportEndpoint> = emptyList(), val message: String? = null, val classicNearby: List<ClassicDiscoveryDevice> = emptyList(), val classicScanning: Boolean = false, val pairingAddress: String? = null, val blePaired: List<TransportEndpoint> = emptyList())
+/** scanError 与 message 分开：平台拒绝或配额不足时必须常驻到用户真正看到，不能被下一轮"扫描中"覆盖。 */
+data class DiscoveryState(val scanning: Boolean = false, val devices: List<ScanDevice> = emptyList(), val classic: List<TransportEndpoint> = emptyList(), val message: String? = null, val classicNearby: List<ClassicDiscoveryDevice> = emptyList(), val classicScanning: Boolean = false, val pairingAddress: String? = null, val blePaired: List<TransportEndpoint> = emptyList(), val scanError: String? = null, val scanRetryAfter: Int = 0)
 data class BluetoothEnvironment(val supported: Boolean = true, val enabled: Boolean = false, val scanPermission: Boolean = false, val connectPermission: Boolean = false, val locationEnabled: Boolean = true)
 
 data class GattPath(val service: UUID, val serviceInstance: Int, val characteristic: UUID, val instance: Int, val descriptor: UUID? = null, val descriptorIndex: Int = -1) {

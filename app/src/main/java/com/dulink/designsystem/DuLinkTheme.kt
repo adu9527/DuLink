@@ -158,18 +158,18 @@ object DlDimen {
     // 首页冻结值
     val PagePadding = 16.dp
     val TopSpacer = 38.dp
-    val HeroHeight = 314.dp
+    val HeroHeight = 312.dp
     val HeroCorner = 24.dp
     val RingCircle = 108.dp
-    val RingCanvas = 200.dp
+    val RingCanvas = 192.dp
     val PrimaryHeight = 54.dp
     val PrimaryCorner = 16.dp
-    val FeatureHeight = 150.dp
-    val FeatureCorner = 20.dp
+    val FeatureHeight = 72.dp
+    val FeatureCorner = 16.dp
     val FeatureGap = 10.dp
-    val FeatureIconBackground = 44.dp
-    val FeatureIconCorner = 14.dp
-    val FeatureIconSize = 24.dp
+    val FeatureIconBackground = 40.dp
+    val FeatureIconCorner = 12.dp
+    val FeatureIconSize = 20.dp
     val HeroToPrimary = 24.dp
     val PrimaryToSection = 32.dp
     val SectionToCards = 10.dp

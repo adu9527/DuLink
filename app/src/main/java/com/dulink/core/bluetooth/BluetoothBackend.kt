@@ -42,6 +42,9 @@ class BluetoothBackend(private val context: Context) {
     private var scanner: BluetoothLeScanner? = null
     private var scanTimeout: Job? = null
     private val scanLease = ScanLease()
+    // 与 Android 平台的 5 次/30 秒配额对齐；经典搜索另计一套，避免两个入口互相吃额度。
+    private val bleQuota = ScanQuota()
+    private val classicQuota = ScanQuota()
     private var classicReceiver: BroadcastReceiver? = null
     private var pairingTimeout: Job? = null
     @Volatile private var ble: BleSession? = null
@@ -132,21 +135,39 @@ class BluetoothBackend(private val context: Context) {
         systemConnections.refresh(connect && enabled)
         if (!connect || !enabled) {
             stopScan(); disconnectAll(); pairingTimeout?.cancel()
+            // 平台在蓝牙关闭时会清空扫描注册账本；本地计数必须同步，否则重开蓝牙后仍被误拦。
+            bleQuota.reset(); classicQuota.reset()
             mutableDiscovery.update { it.copy(pairingAddress = null, classic = emptyList(), blePaired = emptyList()) }
             mutableSnapshot.update { it.copy(pairedEndpoint = null) }
         }
         else if (!scan || !location) stopScan()
     }
 
-    fun startScan(reset: Boolean = true) {
+    /** 返回 null 表示已提交给平台；否则是未启动的原因，界面据此提示并倒计时。 */
+    fun startScan(reset: Boolean = true): String? {
         refreshEnvironment()
         val env = environment.value
         if (!env.supported || !env.enabled || !env.scanPermission || !env.connectPermission || !env.locationEnabled) {
-            mutableDiscovery.update { it.copy(message = "请先授予权限、开启蓝牙；旧版 Android 还需开启位置服务") }; return
+            mutableDiscovery.update { it.copy(message = "请先授予权限、开启蓝牙；旧版 Android 还需开启位置服务") }
+            return "权限或蓝牙状态不满足，无法开始扫描"
         }
         stopScan()
-        val currentScanner = adapter?.bluetoothLeScanner ?: return
-        val lease = scanLease.start() ?: return
+        val now = SystemClock.elapsedRealtime()
+        val wait = bleQuota.retryAfterSeconds(now)
+        if (wait > 0) {
+            val message = "扫描过于频繁，请 $wait 秒后再试"
+            mutableDiscovery.update { it.copy(scanning = false, scanError = message, scanRetryAfter = wait) }
+            return message
+        }
+        val currentScanner = adapter?.bluetoothLeScanner
+        if (currentScanner == null) {
+            val message = "当前系统未提供 BLE 扫描器"
+            mutableDiscovery.update { it.copy(scanning = false, scanError = message) }
+            return message
+        }
+        val lease = scanLease.start() ?: return "扫描已由新的请求接管"
+        // 只有真正提交给平台的请求才记账，被本地拦下的请求不消耗配额。
+        bleQuota.record(now)
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) { val self = this; scope.launch {
                 if (scanCallback !== self || !scanLease.accepts(lease)) return@launch
@@ -157,19 +178,30 @@ class BluetoothBackend(private val context: Context) {
                     val index = state.devices.indexOfFirst { it.endpoint.address == endpoint.address }
                     val devices = if (index >= 0) state.devices.toMutableList().also { it[index] = device }
                     else (state.devices + device).takeLast(1000)
-                    state.copy(devices = devices)
+                    state.copy(devices = devices, scanError = null)
                 }
             } }
             override fun onScanFailed(errorCode: Int) { val self = this; scope.launch {
+                val failedAt = SystemClock.elapsedRealtime()
+                // 配额封禁必须记账：即使这次回调已过期，下一轮也不能立刻再撞墙。
+                if (errorCode == ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED || errorCode == 7) bleQuota.block(failedAt)
                 if (scanCallback !== self) return@launch
-                stopScan(); mutableDiscovery.update { it.copy(message = "BLE 扫描失败，平台状态码 $errorCode") }
+                stopScan()
+                val message = if (errorCode == ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED || errorCode == 7) {
+                    "扫描过于频繁，请 ${bleQuota.retryAfterSeconds(failedAt)} 秒后再试"
+                } else "BLE 扫描失败，平台状态码 $errorCode"
+                mutableDiscovery.update { it.copy(scanning = false, message = null, scanError = message, scanRetryAfter = bleQuota.retryAfterSeconds(failedAt)) }
             } }
         }
         scanCallback = callback; scanner = currentScanner
-        mutableDiscovery.update { it.copy(scanning = true, devices = if (reset) emptyList() else it.devices.map { device -> device.copy(seenThisRound = false) }, message = "扫描中，30 秒后自动停止") }
+        mutableDiscovery.update { it.copy(scanning = true, devices = if (reset) emptyList() else it.devices.map { device -> device.copy(seenThisRound = false) }, message = "扫描中，30 秒后自动停止", scanError = null, scanRetryAfter = 0) }
         runCatching { currentScanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback) }
-            .onFailure { stopScan(); mutableDiscovery.update { state -> state.copy(message = "扫描失败：${it.message}") } }
+            .onFailure {
+                stopScan()
+                mutableDiscovery.update { state -> state.copy(message = null, scanError = "扫描失败：${it.message}") }
+            }
         if (scanLease.accepts(lease)) scanTimeout = scope.launch { delay(30_000); if (scanLease.accepts(lease)) { stopScan(); mutableDiscovery.update { it.copy(message = "扫描已结束，可重新扫描") } } }
+        return null
     }
 
     fun stopScan() {
@@ -183,7 +215,7 @@ class BluetoothBackend(private val context: Context) {
         scanTimeout?.cancel(); scanTimeout = null
         if (callback != null) runCatching { scanner?.stopScan(callback) }
         scanner = null
-        mutableDiscovery.update { it.copy(scanning = false, classicScanning = false) }
+        mutableDiscovery.update { it.copy(scanning = false, classicScanning = false, scanRetryAfter = 0) }
     }
 
     fun loadClassic() {
@@ -197,14 +229,23 @@ class BluetoothBackend(private val context: Context) {
             .onFailure { error -> mutableDiscovery.update { it.copy(message = error.message) } }
     }
 
-    fun discoverClassic(reset: Boolean = true) {
+    /** 返回 null 表示已提交给系统；否则是未启动的原因。 */
+    fun discoverClassic(reset: Boolean = true): String? {
         loadClassic()
         val env = environment.value
         if (!env.supported || !env.enabled || !env.scanPermission || !env.connectPermission || !env.locationEnabled) {
             mutableDiscovery.update { it.copy(message = "请先授予扫描和连接权限并开启蓝牙；旧系统需开启位置服务") }
-            return
+            return "权限或蓝牙状态不满足，无法开始搜索"
         }
-        val lease = scanLease.start() ?: return
+        val now = SystemClock.elapsedRealtime()
+        val wait = classicQuota.retryAfterSeconds(now)
+        if (wait > 0) {
+            val message = "扫描过于频繁，请 $wait 秒后再试"
+            mutableDiscovery.update { it.copy(classicScanning = false, scanError = message, scanRetryAfter = wait) }
+            return message
+        }
+        val lease = scanLease.start() ?: return "搜索已由新的请求接管"
+        classicQuota.record(now)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (classicReceiver !== this || !scanLease.accepts(lease)) return
@@ -226,11 +267,11 @@ class BluetoothBackend(private val context: Context) {
                     val rssi = if (intent.hasExtra(BluetoothDevice.EXTRA_RSSI)) intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE).toInt().takeUnless { it == Short.MIN_VALUE.toInt() } else null
                     val found = ClassicDiscoveryDevice(endpoint, rssi, device.bondState == BluetoothDevice.BOND_BONDED)
                     mutableDiscovery.update { it.copy(classicNearby = it.classicNearby.withDiscovered(found)) }
-                }.onFailure { error -> stopScan(); mutableDiscovery.update { it.copy(message = "经典搜索失败：${error.message}") } }
+                }.onFailure { error -> stopScan(); mutableDiscovery.update { it.copy(message = null, scanError = "经典搜索失败：${error.message}") } }
             }
         }
         classicReceiver = receiver
-        mutableDiscovery.update { it.copy(classicNearby = if (reset) emptyList() else it.classicNearby.map { device -> device.copy(seenThisRound = false) }, classicScanning = true, message = "正在搜索附近经典设备") }
+        mutableDiscovery.update { it.copy(classicNearby = if (reset) emptyList() else it.classicNearby.map { device -> device.copy(seenThisRound = false) }, classicScanning = true, message = "正在搜索附近经典设备", scanError = null, scanRetryAfter = 0) }
         try {
             val filter = IntentFilter(BluetoothDevice.ACTION_FOUND).apply { addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED) }
             if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
@@ -245,8 +286,11 @@ class BluetoothBackend(private val context: Context) {
             }
         } catch (error: Exception) {
             stopScan()
-            mutableDiscovery.update { it.copy(message = "经典搜索失败：${error.message}") }
+            val message = "经典搜索失败：${error.message}"
+            mutableDiscovery.update { it.copy(message = null, scanError = message) }
+            return message
         }
+        return null
     }
 
     fun pair(endpoint: TransportEndpoint) {

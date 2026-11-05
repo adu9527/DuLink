@@ -54,6 +54,10 @@ import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
 
 private const val DefaultSppUuid = "00001101-0000-1000-8000-00805f9b34fb"
+/** 刷新按钮的静默冷却：1.5 秒内的重复点击直接忽略，不弹提示。 */
+private const val ScanRefreshCooldownMs = 1_500L
+/** 扫描结束后到下一轮的空档；配额不足时改用后端算出的等待秒数。 */
+private const val ScanRoundGapSeconds = 10
 
 @Composable
 fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolean = false, pairingOnly: Boolean = false, onPaired: () -> Unit = {}, selectOnly: Boolean = false, connectOnSelect: Boolean = false, connectUuid: String = "", onConnected: (TransportType) -> Unit) {
@@ -67,6 +71,7 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
     var uuid by rememberSaveable { mutableStateOf(DefaultSppUuid) }
     var foreground by remember { mutableStateOf(true) }
     var refreshGeneration by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
     var countdown by remember { mutableIntStateOf(0) }
     var pairedExpanded by rememberSaveable { mutableStateOf(true) }
     var waitingPair by remember { mutableStateOf<String?>(null) }
@@ -84,6 +89,19 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
     val devices = remember(sortedBle, filter) { sortedBle.filter(filter::matches) }
     val nearby = sortedNearby.filter { filter.matches(it.endpoint) }
     val paired = (if (classic) discovery.classic else discovery.blePaired).byPairedAddress().filter { filter.matches(it) }
+    // 进入页面直接展开已连接的那台：用户点"连接 SPP/BLE"就是要连它，不该再找一次。
+    // 用 remember 而非 rememberSaveable：每次从工作台进来都应重新展开一次。
+    var autoExpanded by remember { mutableStateOf(false) }
+    val connectedRow = paired.firstOrNull { connection.isEndpointConnected(it) }?.let { "paired:${it.address}" }
+        ?: nearby.firstOrNull { connection.isEndpointConnected(it.endpoint) }?.let { "nearby:${it.endpoint.address}" }
+        ?: devices.firstOrNull { connection.isEndpointConnected(it.endpoint) }?.let { "ble:${it.endpoint.address}" }
+    LaunchedEffect(connectedRow) {
+        if (autoExpanded || connectedRow == null || expanded != null) return@LaunchedEffect
+        // 已配对分组被折叠时先展开分组，否则设备行展开了也看不见。
+        if (connectedRow.startsWith("paired:")) pairedExpanded = true
+        expanded = connectedRow
+        autoExpanded = true
+    }
     val total = if (classic) (discovery.classicNearby.map { it.endpoint.address } + discovery.classic.map { it.address }).distinct().size else (discovery.devices.map { it.endpoint.address } + discovery.blePaired.map { it.address }).distinct().size
     val visible = if (classic) (paired.map { it.address } + nearby.map { it.endpoint.address }).distinct().size else (paired.map { it.address } + devices.map { it.endpoint.address }).distinct().size
     val canAct = environment.supported && environment.enabled && environment.connectPermission &&
@@ -103,6 +121,7 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
     val scanning = discovery.scanning || discovery.classicScanning
     BackHandler(expanded != null) { expanded = null }
     DisposableEffect(Unit) { onDispose { model.stopScan() } }
+    LaunchedEffect(refreshing) { if (refreshing) { delay(ScanRefreshCooldownMs); refreshing = false } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { foreground = false; model.stopScan() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { foreground = true; model.refresh() }
     LaunchedEffect(pairedExpanded) { if (pairedExpanded) model.refresh() }
@@ -110,14 +129,14 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
     LaunchedEffect(classic, canAct, foreground, refreshGeneration, discovery.pairingAddress, waitingPair, connecting) {
         countdown = 0
         if (!canAct || !foreground || discovery.pairingAddress != null || waitingPair != null || connecting) return@LaunchedEffect
-        var reset = true
         while (true) {
-            model.scanRound(classic, reset)
+            model.scanRound(classic)
             delay(500)
             while (if (classic) currentDiscovery.classicScanning else currentDiscovery.scanning) delay(250)
-            for (seconds in 10 downTo 1) { countdown = seconds; delay(1000) }
+            // 配额不足时直接等后端算出的秒数，避免每 10 秒空撞一次平台限制。
+            val wait = currentDiscovery.scanRetryAfter
+            for (seconds in (if (wait > 0) wait else ScanRoundGapSeconds) downTo 1) { countdown = seconds; delay(1000) }
             countdown = 0
-            reset = false
         }
     }
     LaunchedEffect(connection.pairedEndpoint, discovery.pairingAddress, waitingPair) {
@@ -137,14 +156,16 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
             },
             onBack = back,
             actions = {
+                // 冷却期内静默禁用：不弹提示、不改文案，只有按钮颜色变灰。
+                val refreshEnabled = canAct && !connecting && discovery.pairingAddress == null && !refreshing
                 TextButton(
-                    onClick = { model.stopScan(); expanded = null; refreshGeneration++ },
-                    enabled = canAct && !connecting && discovery.pairingAddress == null,
+                    onClick = { refreshing = true; model.stopScan(); expanded = null; refreshGeneration++ },
+                    enabled = refreshEnabled,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
                         "刷新",
-                        style = DlType.Button.copy(color = if (canAct) DlColor.Accent else DlColor.TextDisabled),
+                        style = DlType.Button.copy(color = if (refreshEnabled) DlColor.Accent else DlColor.TextDisabled),
                     )
                 }
             },
@@ -179,7 +200,7 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                                 } else if (pairingOnly) {
                                     DlButton("查看设备", onClick = { waitingPair = endpoint.address; model.pair(endpoint) }, enabled = discovery.pairingAddress == null, modifier = Modifier.fillMaxWidth(), height = 42.dp)
                                 } else {
-                                    DeviceActions({ model.select(endpoint); onBack() }, { model.connect(endpoint, uuid); onConnected(endpoint.type) }, if (classic) "连接 SPP" else "连接 BLE")
+                                    DeviceActions({ model.connect(endpoint, uuid); onConnected(endpoint.type) }, if (classic) "连接 SPP" else "连接 BLE")
                                 }
                             }
                         }
@@ -285,6 +306,12 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                     if (message != null && (message.contains("失败") || message.contains("权限") || message.contains("错误") || message.contains("请先"))) {
                         DlNotice(message, Modifier.padding(top = 8.dp), tone = DlTone.Danger)
                     }
+                    val scanError = discovery.scanError
+                    if (scanError != null) {
+                        // 倒计时进行中用剩余秒数重写提示，避免用户看到过期的等待时长。
+                        val text = if (discovery.scanRetryAfter > 0 && countdown > 0) "扫描过于频繁，请 $countdown 秒后再试" else scanError
+                        DlNotice(text, Modifier.padding(top = 8.dp), tone = DlTone.Danger)
+                    }
                     if (classic) {
                         Spacer(Modifier.height(4.dp))
                         Row(
@@ -355,7 +382,7 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                                     )
                                 } else {
                                     Text("可能提示系统配对；SPP 支持需实测。", style = DlType.Caption)
-                                    DeviceActions({ model.select(endpoint); onBack() }, { model.connect(endpoint, uuid); onConnected(TransportType.CLASSIC_SPP) }, "连接 SPP")
+                                    DeviceActions({ model.connect(endpoint, uuid); onConnected(TransportType.CLASSIC_SPP) }, "连接 SPP")
                                 }
                             }
                         }
@@ -386,9 +413,9 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                             if (selectOnly) {
                                 Column(Modifier.padding(DlScan.Padding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     DlButton(if (connectOnSelect) "连接此设备" else "选择此设备", { chooseDevice(device.endpoint) }, modifier = Modifier.fillMaxWidth())
-                                    AdvertisementDetails(device, {}, {}, selectOnly = true)
+                                    AdvertisementDetails(device, {}, selectOnly = true)
                                 }
-                            } else AdvertisementDetails(device, { model.select(device.endpoint); onBack() }, { model.connect(device.endpoint, DefaultSppUuid); onConnected(TransportType.BLE) })
+                            } else AdvertisementDetails(device, { model.connect(device.endpoint, DefaultSppUuid); onConnected(TransportType.BLE) })
                         }
                         DlDivider(modifier = Modifier.padding(horizontal = DlScan.Padding))
                     }
@@ -498,12 +525,12 @@ private fun SignalBars(rssi: Int) {
 }
 
 @Composable
-private fun AdvertisementDetails(device: ScanDevice, onSelect: () -> Unit, onConnect: () -> Unit, selectOnly: Boolean = false) {
+private fun AdvertisementDetails(device: ScanDevice, onConnect: () -> Unit, selectOnly: Boolean = false) {
     Column(
         Modifier.fillMaxWidth().background(DlColor.CardMuted).padding(DlScan.Padding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (!selectOnly) DeviceActions(onSelect, onConnect, "连接 BLE")
+        if (!selectOnly) DeviceActions(onConnect, "连接 BLE")
         DlDivider()
         Text("广播数据", style = DlType.Meta.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
         SelectionContainer {
@@ -527,9 +554,14 @@ private fun AdvertisementDetails(device: ScanDevice, onSelect: () -> Unit, onCon
 }
 
 @Composable
-private fun DeviceActions(onSelect: () -> Unit, onConnect: () -> Unit, label: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DlButton("仅选中", onClick = onSelect, style = DlButtonStyle.Outline, modifier = Modifier.weight(1f), height = 42.dp)
-        DlButton(label, onClick = onConnect, modifier = Modifier.weight(1f), height = 42.dp)
+private fun DeviceActions(onConnect: () -> Unit, label: String) {
+    // 只保留连接动作；单按钮限宽居中，避免占满整行后显得笨重。
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        DlButton(
+            label,
+            onClick = onConnect,
+            modifier = Modifier.widthIn(min = 168.dp, max = 220.dp).fillMaxWidth(),
+            height = 42.dp,
+        )
     }
 }

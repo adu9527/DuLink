@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -56,7 +57,7 @@ fun HomeScreen(
         Box(
             Modifier.fillMaxWidth().heightIn(min = DlDimen.HeroHeight)
                 .shadow(6.dp, shape, ambientColor = DlColor.ShadowCard, spotColor = DlColor.ShadowCard)
-                .background(DlColor.Card, shape).padding(vertical = 14.dp),
+                .background(DlColor.Card, shape).padding(vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -77,7 +78,7 @@ fun HomeScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     connection.homeEndpoint?.displayName ?: connection.homeEndpoint?.address ?: stringResource(R.string.not_connected),
                     style = DlType.DeviceName.copy(color = if (connection.homeEndpoint == null) DlColor.TextTertiary else DlColor.TextPrimary),
@@ -105,38 +106,42 @@ fun HomeScreen(
                 .padding(vertical = 16.dp),
             contentAlignment = Alignment.Center,
         ) { Text(stringResource(R.string.scan_devices), style = DlType.PrimaryLabel) }
-        Spacer(Modifier.height(DlDimen.PrimaryToSection))
-        Text(stringResource(R.string.quick_actions), style = DlType.SectionLabel)
-        Spacer(Modifier.height(DlDimen.SectionToCards))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DlDimen.FeatureGap)) {
+        Spacer(Modifier.height(24.dp))
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DlDimen.FeatureGap)) {
             HomeFeature.entries.forEach { feature ->
-                val (label, caption) = when (feature) {
-                    HomeFeature.Ota -> R.string.ota to R.string.ota_caption
-                    HomeFeature.Ble -> R.string.ble to R.string.ble_caption
-                    HomeFeature.Spp -> R.string.spp to R.string.spp_caption
+                val label = when (feature) {
+                    HomeFeature.Ota -> R.string.feature_ota
+                    HomeFeature.Ble -> R.string.feature_ble
+                    HomeFeature.Spp -> R.string.feature_spp
                 }
                 val cardShape = RoundedCornerShape(DlDimen.FeatureCorner)
-                Column(
-                    Modifier.weight(1f).heightIn(min = DlDimen.FeatureHeight)
-                        .shadow(3.dp, cardShape, ambientColor = DlColor.ShadowFeature, spotColor = DlColor.ShadowFeature)
-                        .clip(cardShape).background(DlColor.Card).clickable(role = Role.Button) { onFeature(feature) }
-                        .padding(vertical = 24.dp, horizontal = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = DlDimen.FeatureHeight)
+                        .clip(cardShape).background(DlColor.Card)
+                        .border(0.5.dp, DlColor.CardBorder, cardShape)
+                        .clickable(role = Role.Button) { onFeature(feature) }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val foreground = DlColor.TextPrimary
-                    val background = DlColor.WorkbenchInset
-                    Box(Modifier.size(DlDimen.FeatureIconBackground).background(background, RoundedCornerShape(DlDimen.FeatureIconCorner)), contentAlignment = Alignment.Center) {
-                        Icon(when (feature) {
-                            HomeFeature.Ota -> FirmwareGlyph
-                            HomeFeature.Ble -> BluetoothLineGlyph
-                            HomeFeature.Spp -> TerminalGlyph
-                        }, null, tint = foreground, modifier = Modifier.size(DlDimen.FeatureIconSize))
+                    Box(
+                        Modifier.size(DlDimen.FeatureIconBackground)
+                            .clip(RoundedCornerShape(DlDimen.FeatureIconCorner))
+                            .background(DlColor.AccentSubtle),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            when (feature) {
+                                HomeFeature.Ota -> FirmwareGlyph
+                                HomeFeature.Ble -> BluetoothLineGlyph
+                                HomeFeature.Spp -> TerminalGlyph
+                            },
+                            null,
+                            tint = DlColor.Accent,
+                            modifier = Modifier.size(DlDimen.FeatureIconSize),
+                        )
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.width(14.dp))
                     Text(stringResource(label), style = DlType.CardTitle)
-                    Spacer(Modifier.height(3.dp))
-                    Text(stringResource(caption), style = DlType.CardCaption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

@@ -18,10 +18,13 @@ class ConnectionRepository(context: Context, private val logger: SystemLogger) {
 
     fun refreshEnvironment() = backend.refreshEnvironment()
 
-    fun startScan(reset: Boolean = true) {
-        if (sendArbiter.otaRunning.value) return
+    /** 返回 null 表示已提交给平台；否则是未启动的原因，页面据此提示并倒计时。 */
+    fun startScan(reset: Boolean = false): String? {
+        if (sendArbiter.otaRunning.value) return "OTA 进行中，已跳过扫描"
         logger.user("扫描", "开始 BLE 扫描", mapOf("reset" to reset.toString()))
-        backend.startScan(reset)
+        val rejection = backend.startScan(reset)
+        if (rejection != null) logger.user("扫描", "扫描未启动", mapOf("reason" to rejection))
+        return rejection
     }
 
     fun stopScan() {
@@ -34,10 +37,13 @@ class ConnectionRepository(context: Context, private val logger: SystemLogger) {
         backend.loadClassic()
     }
 
-    fun discoverClassic(reset: Boolean = true) {
-        if (sendArbiter.otaRunning.value) return
+    /** 返回 null 表示已提交给系统；否则是未启动的原因，页面据此提示并倒计时。 */
+    fun discoverClassic(reset: Boolean = false): String? {
+        if (sendArbiter.otaRunning.value) return "OTA 进行中，已跳过搜索"
         logger.user("扫描", "开始经典蓝牙搜索", mapOf("reset" to reset.toString()))
-        backend.discoverClassic(reset)
+        val rejection = backend.discoverClassic(reset)
+        if (rejection != null) logger.user("扫描", "搜索未启动", mapOf("reason" to rejection))
+        return rejection
     }
 
     fun pair(endpoint: TransportEndpoint) {
