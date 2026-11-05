@@ -3,6 +3,7 @@ package com.dulink.designsystem
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -131,7 +132,13 @@ fun DlCard(
     shape: RoundedCornerShape = RoundedCornerShape(DlDimen.CardCorner),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(modifier.fillMaxWidth(), color = color, shape = shape) {
+    // 0.5dp 描边替代"只靠阴影"，保证浅色白卡与深色暗卡在强光下都有清晰轮廓。
+    Surface(
+        modifier.fillMaxWidth(),
+        color = color,
+        shape = shape,
+        border = BorderStroke(0.5.dp, DlColor.CardBorder),
+    ) {
         Column(Modifier.padding(contentPadding), content = content)
     }
 }
@@ -252,14 +259,14 @@ fun DlButton(
 ) {
     val audit = LocalInteractionAudit.current
     val background = when (style) {
-        DlButtonStyle.Primary -> DlColor.Accent
+        DlButtonStyle.Primary -> DlColor.AccentFill
         DlButtonStyle.Tonal -> DlColor.AccentSubtle
         DlButtonStyle.Outline -> Color.Transparent
         DlButtonStyle.Ghost -> Color.Transparent
         DlButtonStyle.Danger -> DlColor.ErrorSubtle
     }
     val foreground = when (style) {
-        DlButtonStyle.Primary -> DlColor.OnAccent
+        DlButtonStyle.Primary -> DlColor.OnAccentFill
         DlButtonStyle.Tonal -> DlColor.Accent
         DlButtonStyle.Outline, DlButtonStyle.Ghost -> DlColor.TextPrimary
         DlButtonStyle.Danger -> DlColor.Error
@@ -542,7 +549,12 @@ fun DlTextField(
     )
 }
 
-/** 统一弹窗：18sp 标题、圆角 22、按钮走强调色或危险色。 */
+/**
+ * 统一弹窗：18sp 标题、圆角 22、按钮走强调色或危险色。
+ *
+ * `text` 内部已经是 `Column(verticalScroll)`；调用方不要再嵌套 verticalScroll 或 LazyColumn，
+ * 否则内层会以无限高度约束测量并抛 IllegalStateException。
+ */
 @Composable
 fun DlAlertDialog(
     title: String,

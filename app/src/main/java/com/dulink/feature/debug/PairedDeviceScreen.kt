@@ -1,6 +1,7 @@
 package com.dulink.feature.debug
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -123,7 +124,6 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
                 },
             )
             Spacer(Modifier.height(10.dp))
-            DlNotice("系统配对不等于调试就绪；BLE/SPP 需分别连接。")
 
             DlSectionLabel("设备管理")
             DlCard {
@@ -204,16 +204,31 @@ private fun ChannelTile(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val background = if (primary) DlColor.Accent else DlColor.AccentSubtle
-    val foreground = if (primary) DlColor.OnAccent else DlColor.Accent
+    // 未选中与页面其它卡片一致（白底/深灰底 + 发丝描边），点过之后才填实心蓝。
+    val background = if (primary) DlColor.AccentFill else DlColor.Card
+    val foreground = if (primary) DlColor.OnAccentFill else DlColor.TextPrimary
+    val shape = RoundedCornerShape(DlDimen.CardCorner)
     val alpha = if (enabled) 1f else 0.45f
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(DlDimen.CardCorner)).background(background.copy(alpha = background.alpha * alpha))
+        Modifier.fillMaxWidth().clip(shape)
+            .background(background.copy(alpha = background.alpha * alpha))
+            .then(if (primary) Modifier else Modifier.border(0.5.dp, DlColor.CardBorder.copy(alpha = alpha), shape))
             .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = foreground.copy(alpha = alpha))
+        Box(
+            Modifier.size(30.dp).clip(RoundedCornerShape(9.dp))
+                .background(if (primary) foreground.copy(alpha = 0.16f) else DlColor.AccentSubtle),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                null,
+                Modifier.size(17.dp),
+                tint = if (primary) foreground.copy(alpha = alpha) else DlColor.Accent.copy(alpha = alpha),
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = DlType.RowTitle.copy(color = foreground.copy(alpha = alpha)))
@@ -224,7 +239,12 @@ private fun ChannelTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Icon(ChevronRightGlyph, null, Modifier.size(16.dp), tint = foreground.copy(alpha = alpha))
+        Icon(
+            ChevronRightGlyph,
+            null,
+            Modifier.size(16.dp),
+            tint = if (primary) foreground.copy(alpha = alpha) else DlColor.TextTertiary,
+        )
     }
 }
 

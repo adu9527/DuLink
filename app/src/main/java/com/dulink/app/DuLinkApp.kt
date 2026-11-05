@@ -113,7 +113,7 @@ fun DuLinkApp(repository: ConnectionRepository) {
 
     CompositionLocalProvider(LocalInteractionAudit provides { control, action -> application.systemLogger.interaction(control, action) }) {
     Surface(Modifier.fillMaxSize(), color = DlColor.Page) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+        Column(Modifier.fillMaxSize().background(DlColor.Card).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             Box(Modifier.weight(1f).background(DlColor.Card).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
                 NavDisplay(
                     modifier = Modifier.fillMaxSize(),

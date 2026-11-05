@@ -101,7 +101,7 @@ fun HomeScreen(
         Box(
             Modifier.fillMaxWidth().heightIn(min = DlDimen.PrimaryHeight)
                 .shadow(8.dp, buttonShape, ambientColor = DlColor.ShadowPrimary, spotColor = DlColor.ShadowPrimary)
-                .clip(buttonShape).background(DlColor.Accent).clickable(role = Role.Button, onClick = onScan)
+                .clip(buttonShape).background(DlColor.AccentFill).clickable(role = Role.Button, onClick = onScan)
                 .padding(vertical = 16.dp),
             contentAlignment = Alignment.Center,
         ) { Text(stringResource(R.string.scan_devices), style = DlType.PrimaryLabel) }
@@ -154,7 +154,17 @@ private fun HomeStatus(title: String, status: String, connected: Boolean, modifi
         Text(title, style = DlType.Pill.copy(color = color))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(Modifier.size(6.dp).background(if (failed) DlColor.Error else if (connected) DlColor.Connected else DlColor.DotIdle, CircleShape))
-            Text(status, style = DlType.Pill.copy(color = color))
+            // 状态值跟随语义色，避免"已连接"和"未连接"都是一片灰。
+            Text(
+                status,
+                style = DlType.Pill.copy(
+                    color = when {
+                        failed -> DlColor.Error
+                        connected -> DlColor.Connected
+                        else -> color
+                    },
+                ),
+            )
         }
     }
 }
@@ -191,11 +201,12 @@ private fun RippleRings(connected: Boolean) {
     val accent = DlColor.Accent
     Canvas(Modifier.size(DlDimen.RingCanvas)) {
         val baseRadius = DlDimen.RingCircle.toPx() / 2f
-        val stroke = Stroke(1.5.dp.toPx())
+        val stroke = Stroke(1.dp.toPx())
         if (animationScale <= 0f) {
-            drawCircle(accent.copy(alpha = .4f), baseRadius, style = stroke)
+            drawCircle(accent.copy(alpha = .26f), baseRadius, style = stroke)
         } else {
-            val peak = .50f - .16f * mix
+            // 波纹只作背景呼吸，不抢设备名与按钮；深色下高 alpha 会显得像监控雷达。
+            val peak = .32f - .12f * mix
             val endScale = 1.86f - .06f * mix
             repeat(3) { index ->
                 val ringPhase = (phase + index / 3f) % 1f

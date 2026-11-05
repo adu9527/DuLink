@@ -5,10 +5,8 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -54,12 +52,12 @@ internal fun ConnectionErrorNotice(message: String, modifier: Modifier = Modifie
             },
             dismissLabel = "关闭",
             text = {
+                // DlAlertDialog 的 text 容器已提供垂直滚动，这里不能再嵌套，否则会以无限高度约束测量并崩溃。
                 SelectionContainer {
                     Text(
                         message,
                         style = DlType.MonoSmall.copy(lineHeight = 17.sp),
                         fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
                     )
                 }
             },

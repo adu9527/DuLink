@@ -25,17 +25,20 @@ import androidx.compose.ui.unit.sp
 private class DlPalette {
     val Page = Color(0xFFF4F4F7)
     val Card = Color.White
-    val CardMuted = Color(0xFFF7F8FA)
+    val CardMuted = Color(0xFFECEEF4)
+    val CardBorder = Color(0xFFE6E6EC)
     val Inset = Color(0xFFF2F2F5)
-    val AccentSubtle = Color(0xFFEEF1FE)
+    val AccentSubtle = Color(0xFFDCE3FB)
+    val AccentFill = Color(0xFF2F55F2)
+    val OnAccentFill = Color(0xFFFFFFFF)
     val SuccessSubtle = Color(0xFFEDF7F2)
     val WarningSubtle = Color(0xFFFFF6E5)
     val ErrorSubtle = Color(0xFFFFF1F0)
     val TextPrimary = Color(0xFF141418)
     val TextSecondary = Color(0xFF5F626D)
-    val TextTertiary = Color(0xFF74767E)
+    val TextTertiary = Color(0xFF6B6D76)
     val TextDisabled = Color(0xFFA6A8B0)
-    val Divider = Color(0xFFE6E6EB)
+    val Divider = Color(0xFFDDDDE4)
     val Accent = Color(0xFF2F55F2)
     val AccentWeak = Color(0xFF9BAAF3)
     val Connected = Color(0xFF1D9E75)
@@ -58,33 +61,37 @@ private class DlPalette {
 
 /** 深色值沿用设计指南 v1.5 已确认的工作页色板，并补齐层级与对比度。 */
 private class DlDarkPalette {
-    val Page = Color(0xFF121418)
-    val Card = Color(0xFF1C1F26)
-    val CardMuted = Color(0xFF20242C)
-    val Inset = Color(0xFF252932)
-    val AccentSubtle = Color(0xFF273455)
-    val SuccessSubtle = Color(0xFF163C30)
-    val WarningSubtle = Color(0xFF3B2C14)
-    val ErrorSubtle = Color(0xFF492523)
+    // 中性深灰而非蓝黑：蓝调底在夜间会显得阴冷，中性灰更接近 iOS / macOS 的深色观感。
+    val Page = Color(0xFF17181B)
+    val Card = Color(0xFF25272C)
+    val CardMuted = Color(0xFF2B2D32)
+    val CardBorder = Color(0xFF34363C)
+    val Inset = Color(0xFF32343A)
+    val AccentSubtle = Color(0xFF31406A)
+    val AccentFill = Color(0xFF4A5FD4)
+    val OnAccentFill = Color(0xFFF4F6FF)
+    val SuccessSubtle = Color(0xFF14332B)
+    val WarningSubtle = Color(0xFF362A16)
+    val ErrorSubtle = Color(0xFF3C2220)
     val TextPrimary = Color(0xFFE5E7EB)
     val TextSecondary = Color(0xFFAFB6C2)
     val TextTertiary = Color(0xFF8D95A3)
     val TextDisabled = Color(0xFF6E7683)
-    val Divider = Color(0xFF343A45)
+    val Divider = Color(0xFF3B3D42)
     val Accent = Color(0xFFA6B7FF)
     val AccentWeak = Color(0xFF93A5E7)
     val Connected = Color(0xFF6BD5AA)
     val Warning = Color(0xFFF3C17B)
     val DotIdle = Color(0xFF9099A7)
     val WorkbenchSecondary = Color(0xFFAFB6C2)
-    val WorkbenchInset = Color(0xFF20242C)
+    val WorkbenchInset = Color(0xFF25272C)
     val WriteForeground = Color(0xFFF3C17B)
     val WriteSubtle = Color(0xFF44321D)
     val SignalStrong = Color(0xFF6BD5AA)
     val SignalWeak = Color(0xFFFFB4AB)
     val Error = Color(0xFFFFB4AB)
     val Scrim = Color(0x99000000)
-    val SnackBarBg = Color(0xFF2E333D)
+    val SnackBarBg = Color(0xFF33363C)
     val SnackBarText = Color(0xFFE5E7EB)
 }
 
@@ -99,8 +106,12 @@ object DlColor {
     val Page @Composable get() = if (d) dark.Page else light.Page
     val Card @Composable get() = if (d) dark.Card else light.Card
     val CardMuted @Composable get() = if (d) dark.CardMuted else light.CardMuted
+    val CardBorder @Composable get() = if (d) dark.CardBorder else light.CardBorder
     val Inset @Composable get() = if (d) dark.Inset else light.Inset
     val AccentSubtle @Composable get() = if (d) dark.AccentSubtle else light.AccentSubtle
+    /** 实心主按钮底色：浅色用高饱和品牌蓝，深色降亮避免大面积刺眼。 */
+    val AccentFill @Composable get() = if (d) dark.AccentFill else light.AccentFill
+    val OnAccentFill @Composable get() = if (d) dark.OnAccentFill else light.OnAccentFill
     val SuccessSubtle @Composable get() = if (d) dark.SuccessSubtle else light.SuccessSubtle
     val WarningSubtle @Composable get() = if (d) dark.WarningSubtle else light.WarningSubtle
     val NeutralSubtle @Composable get() = Inset
@@ -148,13 +159,13 @@ object DlDimen {
     val PagePadding = 16.dp
     val TopSpacer = 38.dp
     val HeroHeight = 314.dp
-    val HeroCorner = 26.dp
+    val HeroCorner = 24.dp
     val RingCircle = 108.dp
     val RingCanvas = 200.dp
     val PrimaryHeight = 54.dp
     val PrimaryCorner = 16.dp
     val FeatureHeight = 150.dp
-    val FeatureCorner = 22.dp
+    val FeatureCorner = 20.dp
     val FeatureGap = 10.dp
     val FeatureIconBackground = 44.dp
     val FeatureIconCorner = 14.dp
@@ -187,7 +198,7 @@ object DlDimen {
 object DlType {
     // 首页冻结样式
     val DeviceName @Composable get() = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.3).sp, color = DlColor.TextPrimary)
-    val PrimaryLabel @Composable get() = TextStyle(fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = DlColor.OnAccent)
+    val PrimaryLabel @Composable get() = TextStyle(fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = DlColor.OnAccentFill)
     val Pill @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = DlColor.TextPrimary)
     val CardTitle @Composable get() = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = DlColor.TextPrimary)
     val CardCaption @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = DlColor.WorkbenchSecondary)

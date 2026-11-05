@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
@@ -340,7 +338,7 @@ fun SppTerminalScreen(
                         )
                         Box(
                             Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))
-                                .background(if (input.isNotBlank() && !busy && !running && connected) DlColor.Accent else DlColor.Inset)
+                                .background(if (input.isNotBlank() && !busy && !running && connected) DlColor.AccentFill else DlColor.Inset)
                                 .clickable(enabled = input.isNotBlank() && !busy && !running, role = Role.Button) {
                                     if (connected) model.send(input, encoding, ending)
                                     else scope.launch { snackbar.showSnackbar("SPP 未连接，请先点“重连 SPP”") }
@@ -349,7 +347,7 @@ fun SppTerminalScreen(
                         ) {
                             Icon(
                                 SendGlyph, "发送数据", Modifier.size(19.dp),
-                                tint = if (input.isNotBlank() && !busy && !running && connected) DlColor.OnAccent else DlColor.TextDisabled,
+                                tint = if (input.isNotBlank() && !busy && !running && connected) DlColor.OnAccentFill else DlColor.TextDisabled,
                             )
                         }
                     }
@@ -464,10 +462,10 @@ fun SppTerminalScreen(
             onConfirm = { copy(eventText(event)) },
             dismissLabel = "关闭",
             text = {
+                // 外层 DlAlertDialog 已带滚动容器，消息详情里不再嵌套 verticalScroll。
                 SelectionContainer {
                     Text(
                         eventText(event),
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
                         fontFamily = FontFamily.Monospace,
                         style = DlType.MonoSmall.copy(lineHeight = 18.sp),
                     )
