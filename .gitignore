@@ -5,6 +5,9 @@
 /[Dd][Oo][Cc][Ss]/
 **/[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
 
+# AI 协作与项目记忆，仅留本机
+.workbuddy/
+
 # Gradle / Android 构建产物与缓存
 .gradle/
 .kotlin/
