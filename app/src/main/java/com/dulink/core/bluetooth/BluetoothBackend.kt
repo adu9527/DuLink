@@ -503,7 +503,12 @@ class BluetoothBackend(private val context: Context) {
 
     private fun connectSpp(endpoint: TransportEndpoint, serviceUuid: String, insecure: Boolean) {
         val uuid = runCatching { UUID.fromString(serviceUuid) }.getOrElse { disconnect(TransportType.CLASSIC_SPP); setLink(TransportType.CLASSIC_SPP, LinkState.Failed("服务 UUID 格式错误")); return }
-        if (spp?.endpoint == endpoint && spp?.serviceUuid == uuid && spp?.insecure == insecure) return
+        // 同参数重复“连接”按重建处理：0x1101 这类与产测共用 server 的信道会把首帧仲裁留在当前会话上，
+        // 静默复用会让用户以为已重连。建链过程中仍去重，避免并发建链。
+        val existing = spp
+        val same = existing != null && existing.endpoint == endpoint && existing.serviceUuid == uuid && existing.insecure == insecure
+        if (same && snapshot.value.spp is LinkState.Connecting) return
+        if (same) event(existing!!.id, endpoint, "RECONNECT", message = "同参数重复连接，重建 RFCOMM 会话以重置对端首帧仲裁")
         disconnect(TransportType.CLASSIC_SPP)
         val session = SppSession(++generation, endpoint, uuid, insecure); spp = session
         setLink(TransportType.CLASSIC_SPP, LinkState.Connecting(endpoint))

@@ -249,6 +249,7 @@ fun BesOtaWorkScreen(
             onClearResume = { ota.clearResumeRecords() },
             onDismiss = { advanced = false },
             isSpp = type == TransportType.CLASSIC_SPP,
+            mode = mode,
             earsIndex = earsIndex,
             pacingIndex = pacingIndex,
             onEarsChange = { repository.logUser("OTA 设置", "升级对象", mapOf("value" to BesEarMode.entries[it].label)); earsIndex = it },
@@ -349,6 +350,16 @@ private fun OtaSetupBody(
             locked = protocolLocked,
             onModeChange = onModeChange,
         )
+
+        // 0x1101 是产测与 TOTA 2.0 共用的 RFCOMM 服务，靠首帧仲裁区分 owner；选错模式会锁死整条连接。
+        if (isSpp && uuid.equals(BesProtocol.SERIAL_UUID, ignoreCase = true)) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (mode == BesMode.BES_V2) "0x1101 是产测与 TOTA 共用的串口服务，BES 2.0 请用 ${BesProtocol.OTA_UUID}；用错会锁死产测首帧仲裁。"
+                else "TOTA 2.0 占用标准串口 0x1101，与产测共用首帧仲裁；升级期间及结束前不要在同一条连接上发产测帧。",
+                style = DlType.Caption.copy(color = if (mode == BesMode.BES_V2) DlColor.Error else DlColor.Warning),
+            )
+        }
 
         DlSectionLabel("OTA 设备")
         OtaConnectionCard(
@@ -908,6 +919,7 @@ private fun OtaAdvancedSheet(
     onClearResume: () -> Unit,
     onDismiss: () -> Unit,
     isSpp: Boolean,
+    mode: BesMode,
     earsIndex: Int,
     pacingIndex: Int,
     onEarsChange: (Int) -> Unit,
@@ -967,7 +979,12 @@ private fun OtaAdvancedSheet(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                if (connected) "断开后可修改。" else "默认值适用多数固件；仅自定义服务时修改。",
+                when {
+                    connected -> "断开后可修改。"
+                    isSpp && mode == BesMode.TOTA_V2 -> "TOTA 2.0 固定使用标准串口 0x1101，该服务与产测共用首帧仲裁。"
+                    isSpp -> "BES 2.0 默认 6666…；不要改成 0x1101，那是产测与 TOTA 共用的信道。"
+                    else -> "默认值适用多数固件；仅自定义服务时修改。"
+                },
                 style = DlType.Caption,
             )
         }

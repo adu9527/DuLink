@@ -143,6 +143,16 @@ class OtaRepository(private val context: Context, private val connections: Conne
                 require(link.endpoint.address == expectedAddress) { "已连接设备与当前选择不一致，请连接所选 OTA 设备" }
                 if (type == TransportType.CLASSIC_SPP) require(link.serviceUuid.equals(expectedUuid, ignoreCase = true)) { "当前 SPP 服务与 OTA 配置不一致，请重新连接 OTA 服务" }
                 if (type == TransportType.CLASSIC_SPP) require(!link.insecure) { "请从OTA页重新连接，切换至修复版Secure RFCOMM" }
+                if (type == TransportType.CLASSIC_SPP) {
+                    // 0x1101 是 TOTA v2 与产测共用的 server，靠首帧仲裁区分；BES 2.0 的首包是 BEST TLV，走这里会锁死产测。
+                    val serial = link.serviceUuid.equals(BesProtocol.SERIAL_UUID, ignoreCase = true)
+                    check(!(mode == BesMode.BES_V2 && serial)) { "BES 2.0 必须使用 OTA 服务 ${BesProtocol.OTA_UUID}；0x1101 与产测共用首帧仲裁" }
+                    if (serial) connections.logUser(
+                        "OTA",
+                        "TOTA 2.0 占用标准串口 0x1101",
+                        mapOf("warning" to "该服务与产测共用首帧仲裁；升级期间及本连接结束前不要发送 55AA 产测帧"),
+                    )
+                }
                 binding = ChannelBinding(type, link.sessionId)
                 val path = if (type == TransportType.BLE) {
                     val service = UUID.fromString(if (mode == BesMode.BES_V2) BesProtocol.OTA_UUID else BesProtocol.TOTA_UUID)

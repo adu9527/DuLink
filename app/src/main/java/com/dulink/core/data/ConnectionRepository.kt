@@ -64,9 +64,17 @@ class ConnectionRepository(context: Context, private val logger: SystemLogger) {
 
     fun connect(endpoint: TransportEndpoint, uuid: String = "00001101-0000-1000-8000-00805f9b34fb") {
         if (sendArbiter.otaRunning.value) return
+        val existing = snapshot.value.spp
+        // 与后端一致：同端点同服务再次连接会真正重建，日志里要能看出这次不是复用。
+        val rebuild = endpoint.type == TransportType.CLASSIC_SPP && existing is LinkState.Ready &&
+            existing.endpoint.address == endpoint.address && existing.serviceUuid.equals(uuid, ignoreCase = true)
         logger.user(
             "连接",
-            if (endpoint.type == TransportType.BLE) "连接 BLE 调试通道" else "连接 SPP 通道",
+            when {
+                endpoint.type == TransportType.BLE -> "连接 BLE 调试通道"
+                rebuild -> "同参数重建 SPP 会话（重置对端首帧仲裁）"
+                else -> "连接 SPP 通道"
+            },
             endpointFields(endpoint) + mapOf("sppUuid" to uuid),
         )
         backend.connect(endpoint, uuid)
