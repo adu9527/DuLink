@@ -5,13 +5,6 @@
     <string name="not_connected">未连接</string>
     <string name="connected">已连接</string>
     <string name="scan_devices">扫描设备</string>
-    <string name="quick_actions">快捷操作</string>
-    <string name="ota">OTA</string>
-    <string name="ble">BLE</string>
-    <string name="spp">SPP</string>
-    <string name="ota_caption">固件升级</string>
-    <string name="ble_caption">GATT 调试</string>
-    <string name="spp_caption">串口指令</string>
     <string name="feature_ota">OTA 固件升级</string>
     <string name="feature_ble">BLE 调试</string>
     <string name="feature_spp">SPP 串口</string>
