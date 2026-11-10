@@ -502,7 +502,7 @@ private fun MessageBubble(event: DebugEvent, textPreview: Boolean, onClick: () -
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     meta,
-                    style = DlType.Micro.copy(color = metaColor, fontSize = 10.sp),
+                    style = DlType.Micro.copy(color = metaColor, fontSize = 11.sp),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(

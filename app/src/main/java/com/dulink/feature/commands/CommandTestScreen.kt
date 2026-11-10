@@ -486,7 +486,7 @@ private fun CommandKey(label: String, enabled: Boolean, active: Boolean = false,
         Text(
             label,
             style = DlType.RowTitle.copy(
-                fontSize = 13.5.sp,
+                fontSize = 14.sp,
                 lineHeight = 19.sp,
                 color = if (active) DlColor.Accent else DlColor.TextPrimary,
             ),

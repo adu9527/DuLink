@@ -238,7 +238,7 @@ fun DlTag(text: String, modifier: Modifier = Modifier, tone: DlTone = DlTone.Neu
             .padding(horizontal = if (filled) 7.dp else 6.dp, vertical = 2.dp),
         style = DlType.Micro.copy(
             color = if (filled) DlColor.Card else toneForeground(tone),
-            fontSize = if (filled) 10.5.sp else 10.sp,
+            fontSize = 11.sp,
             letterSpacing = 0.15.sp,
             fontWeight = if (filled) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
         ),
@@ -287,7 +287,7 @@ fun DlButton(
         }
         Text(
             label,
-            style = DlType.Button.copy(color = foreground.copy(alpha = alpha), fontSize = if (dense) 12.5.sp else 13.5.sp),
+            style = DlType.Button.copy(color = foreground.copy(alpha = alpha), fontSize = if (dense) 12.sp else 14.sp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
