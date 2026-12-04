@@ -28,10 +28,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -350,21 +350,28 @@ fun CommandTestScreen(
                         )
                     }
                 }
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    state = gridState,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    gridItems(set.commands, key = { it.id }) { command ->
-                        CommandKey(
-                            label = command.label,
-                            enabled = canSend && !looping,
-                            active = looping && loopIndex == set.commands.indexOf(command),
-                            onClick = { send(command) },
-                        )
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val gridPadding = 12.dp
+                    val gridGap = 8.dp
+                    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                    val minColumnWidth = 144.dp * fontScale
+                    val columns = if (maxWidth >= gridPadding * 2 + gridGap + minColumnWidth * 2) 2 else 1
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(columns),
+                        state = gridState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = gridPadding, vertical = gridGap),
+                        horizontalArrangement = Arrangement.spacedBy(gridGap),
+                        verticalArrangement = Arrangement.spacedBy(gridGap),
+                    ) {
+                        gridItems(set.commands, key = { it.id }) { command ->
+                            CommandKey(
+                                label = command.label,
+                                enabled = canSend && !looping,
+                                active = looping && loopIndex == set.commands.indexOf(command),
+                                onClick = { send(command) },
+                            )
+                        }
                     }
                 }
             }
@@ -474,28 +481,26 @@ private fun TestChannelBar(
 @Composable
 private fun CommandKey(label: String, enabled: Boolean, active: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
-    Row(
+    Box(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape)
             .background(if (active) DlColor.AccentSubtle else DlColor.Card)
             .border(1.dp, if (active) DlColor.Accent else DlColor.Divider, shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .alpha(if (enabled || active) 1f else 0.45f)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             label,
             style = DlType.RowTitle.copy(
                 fontSize = 14.sp,
                 lineHeight = 19.sp,
-                color = if (active) DlColor.Accent else DlColor.TextPrimary,
+                color = when {
+                    active -> DlColor.Accent
+                    enabled -> DlColor.TextPrimary
+                    else -> DlColor.TextSecondary
+                },
             ),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(4.dp))
-        Icon(SendGlyph, null, Modifier.size(13.dp), tint = if (active) DlColor.Accent else DlColor.TextTertiary)
     }
 }
 
