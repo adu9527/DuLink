@@ -47,12 +47,12 @@ data class ConnectionSnapshot(
     val isHomeConnected: Boolean get() = homeEndpoint != null
     val homeEndpoint: TransportEndpoint? get() = systemHomeEndpoint
 
-    /** 列表的连接状态按端点匹配，系统连接与对应调试通道 Ready 均可显示已连接。 */
+    /** 列表的连接状态按地址匹配：同一物理设备任一通道已连（系统连接或调试通道 Ready）即视为已连接。 */
     fun isEndpointConnected(endpoint: TransportEndpoint): Boolean {
-        fun TransportEndpoint.matches() = type == endpoint.type && address.equals(endpoint.address, ignoreCase = true)
-        val link = if (endpoint.type == TransportType.BLE) ble else spp
+        fun TransportEndpoint.matches() = address.equals(endpoint.address, ignoreCase = true)
         return systemConnectedEndpoints.any { it.matches() } ||
-            (link is LinkState.Ready && link.endpoint.matches())
+            (ble is LinkState.Ready && ble.endpoint.matches()) ||
+            (spp is LinkState.Ready && spp.endpoint.matches())
     }
 
     fun withSystemConnections(endpoints: List<TransportEndpoint>): ConnectionSnapshot {

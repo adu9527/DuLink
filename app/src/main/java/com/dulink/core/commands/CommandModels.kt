@@ -41,7 +41,7 @@ object CommandCodec {
         fun label(value: String, path: String) = rule(value.isNotBlank() && value.length <= 120, path, "名称需为 1–120 字符")
         rule(set.schema == "dulink.commandset/1", "$.schema", "不支持的 Schema")
         id(set.id, "$.id"); label(set.name, "$.name")
-        rule(set.vendor in listOf(null, "JL", "BLUETRUM", "BES"), "$.vendor", "未知厂商")
+        rule(set.vendor in listOf(null, "JL", "BLUETRUM", "BES", "X10"), "$.vendor", "未知厂商")
         rule(set.transportScope in listOf(null, "BLE", "SPP"), "$.transportScope", "仅支持 BLE/SPP/null")
         rule(set.commands.size in 1..200, "$.commands", "需为 1–200 条")
         rule(set.sequences.size <= 50, "$.sequences", "最多 50 组")

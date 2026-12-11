@@ -11,13 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -31,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,7 +35,6 @@ import com.dulink.app.DuLinkApplication
 import com.dulink.core.commands.Command
 import com.dulink.core.commands.CommandSet
 import com.dulink.core.model.*
-import com.dulink.core.transport.ChannelBinding
 import com.dulink.designsystem.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -52,7 +44,6 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 
 /**
  * SPP/BLE 测试模式：上方小聊天窗，下方按备注排列的指令键，点击即发送。
@@ -72,20 +63,16 @@ fun CommandTestScreen(
     val snackbar = remember { SnackbarHostState() }
     val sets by model.sets.collectAsStateWithLifecycle()
     val connection by model.connection.collectAsStateWithLifecycle()
-    val gatt by model.gatt.collectAsStateWithLifecycle()
     val logs by model.logs.collectAsStateWithLifecycle()
-    val binding by model.binding.collectAsStateWithLifecycle()
     val runner by model.runner.collectAsStateWithLifecycle()
     val feedback by model.feedback.collectAsStateWithLifecycle()
     val set = sets.firstOrNull { it.id == setId }
     val link = if (transport == TransportType.BLE) connection.ble else connection.spp
     val ready = link is LinkState.Ready
     val sessionId = (link as? LinkState.Ready)?.sessionId
-    val bindingValid = binding != null && binding?.type == transport && binding?.sessionId == sessionId
     val running = runner.phase == "RUNNING" || runner.phase == "PAUSED"
     val scopeLabel = if (transport == TransportType.BLE) "BLE" else "SPP"
     val scopeMatches = set == null || set.transportScope == null || set.transportScope == scopeLabel
-    var showBind by remember { mutableStateOf(false) }
     var clearedThrough by rememberSaveable { mutableStateOf(0L) }
     var looping by remember { mutableStateOf(false) }
     var intervalMs by rememberSaveable { mutableStateOf(300L) }
@@ -96,7 +83,7 @@ fun CommandTestScreen(
     var loopRound by remember { mutableStateOf(0) }
     var showLoopConfirm by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyListState()
 
     val events = remember(logs, transport, sessionId, clearedThrough) {
         logs.events.filter { event ->
@@ -104,21 +91,16 @@ fun CommandTestScreen(
                 event.kind in setOf("TX", "RX_BLOCK", "NOTIFICATION", "INDICATION", "READ", "DESCRIPTOR_READ", "ERROR")
         }
     }
-    val canSend = ready && bindingValid && scopeMatches && !running
+    val canSend = ready && scopeMatches && !running
     val canLoop by rememberUpdatedState(canSend)
     val currentInterval by rememberUpdatedState(intervalMs)
 
-    LaunchedEffect(sessionId, transport, binding) {
-        if (transport == TransportType.CLASSIC_SPP && sessionId != null && !bindingValid) {
-            model.bind(TransportType.CLASSIC_SPP, null, null, false)
-        }
-    }
     LaunchedEffect(events.lastOrNull()?.sequence) {
         if (events.isNotEmpty()) listState.scrollToItem(events.lastIndex)
     }
-    // 循环发送时让指令网格跟随当前项，用户不用自己上下找现在发到哪条。
+    // 循环发送时让指令键位跟随当前项，用户不用自己上下找现在发到哪条。
     LaunchedEffect(looping, loopIndex) {
-        if (looping && loopIndex >= 0) gridState.scrollToItem(loopIndex)
+        if (looping && loopIndex >= 0) gridState.scrollToItem(loopIndex / 2)
     }
     LaunchedEffect(feedback) {
         val text = feedback
@@ -174,10 +156,6 @@ fun CommandTestScreen(
             scope.launch { snackbar.showSnackbar("$scopeLabel 通道未连接，请先在工作页连接设备") }
             return
         }
-        if (!bindingValid) {
-            showBind = true
-            return
-        }
         if (!scopeMatches) {
             scope.launch { snackbar.showSnackbar("该指令集仅适用于 ${set?.transportScope}") }
             return
@@ -222,11 +200,6 @@ fun CommandTestScreen(
             TestChannelBar(
                 transport = transport,
                 link = link,
-                bindingValid = bindingValid,
-                onBind = {
-                    if (transport == TransportType.BLE) showBind = true
-                    else model.bind(TransportType.CLASSIC_SPP, null, null, false)
-                },
             )
             if (!scopeMatches) {
                 DlNotice("该指令集仅用于 ${set.transportScope}，当前是 $scopeLabel。", tone = DlTone.Warning, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -249,7 +222,7 @@ fun CommandTestScreen(
                     }
                 }
             }
-            Box(Modifier.weight(0.30f).fillMaxWidth().background(DlColor.CardMuted)) {
+            Box(Modifier.weight(0.42f).fillMaxWidth().background(DlColor.CardMuted)) {
                 if (events.isEmpty()) {
                     Text(
                         "暂无收发数据；点击下方指令即可发送",
@@ -266,7 +239,7 @@ fun CommandTestScreen(
                     listItems(events, key = { it.sequence }) { event -> TestChatRow(event, set) }                }
             }
             DlDivider()
-            Column(Modifier.weight(0.70f).fillMaxWidth().background(DlColor.Card)) {
+            Column(Modifier.weight(0.58f).fillMaxWidth().background(DlColor.Card)) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -278,7 +251,6 @@ fun CommandTestScreen(
                     Text(
                         when {
                             !ready -> "通道未连接"
-                            !bindingValid -> "请先绑定通道"
                             running -> "序列运行中"
                             !scopeMatches -> "传输范围不符"
                             else -> "点击即发送"
@@ -350,27 +322,29 @@ fun CommandTestScreen(
                         )
                     }
                 }
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    val gridPadding = 12.dp
-                    val gridGap = 8.dp
-                    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-                    val minColumnWidth = 144.dp * fontScale
-                    val columns = if (maxWidth >= gridPadding * 2 + gridGap + minColumnWidth * 2) 2 else 1
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(columns),
-                        state = gridState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = gridPadding, vertical = gridGap),
-                        horizontalArrangement = Arrangement.spacedBy(gridGap),
-                        verticalArrangement = Arrangement.spacedBy(gridGap),
-                    ) {
-                        gridItems(set.commands, key = { it.id }) { command ->
-                            CommandKey(
-                                label = command.label,
-                                enabled = canSend && !looping,
-                                active = looping && loopIndex == set.commands.indexOf(command),
-                                onClick = { send(command) },
-                            )
+                // 两列一行的等高键位：IntrinsicSize.Min 让同一排卡片取最大内容高度，
+                // 长备注完整显示且左右对齐，不再出现一高一矮的参差。
+                val rows = set.commands.chunked(2)
+                LazyColumn(
+                    state = gridState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(rows.size, key = { index -> rows[index].joinToString("-") { it.id } }) { rowIndex ->
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rows[rowIndex].forEach { command ->
+                                CommandKey(
+                                    label = command.label,
+                                    enabled = canSend && !looping,
+                                    active = looping && loopIndex == set.commands.indexOf(command),
+                                    onClick = { send(command) },
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                )
+                            }
                         }
                     }
                 }
@@ -423,22 +397,12 @@ fun CommandTestScreen(
             },
         )
     }
-    if (showBind) {
-        BindBleSheet(
-            model = model,
-            gatt = gatt,
-            binding = binding,
-            onDismiss = { showBind = false },
-        )
-    }
 }
 
 @Composable
 private fun TestChannelBar(
     transport: TransportType,
     link: LinkState,
-    bindingValid: Boolean,
-    onBind: () -> Unit,
 ) {
     val ready = link is LinkState.Ready
     val scopeLabel = if (transport == TransportType.BLE) "BLE" else "SPP"
@@ -461,28 +425,23 @@ private fun TestChannelBar(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                when {
-                    !ready -> "请先连接设备"
-                    bindingValid -> "会话 ${(link as LinkState.Ready).sessionId} · 已绑定"
-                    else -> "会话 ${(link as LinkState.Ready).sessionId} · 未绑定"
-                },
+                if (ready) "会话 ${(link as LinkState.Ready).sessionId}" else "请先连接设备",
                 style = DlType.Caption,
             )
         }
         when {
             !ready -> DlStatusChip("未连接", tone = DlTone.Neutral)
-            bindingValid -> DlStatusChip("可发送", tone = DlTone.Success)
-            else -> DlButton("绑定", onClick = onBind, style = DlButtonStyle.Tonal, dense = true, height = 32.dp)
+            else -> DlStatusChip("可发送", tone = DlTone.Success)
         }
     }
     DlDivider()
 }
 
 @Composable
-private fun CommandKey(label: String, enabled: Boolean, active: Boolean = false, onClick: () -> Unit) {
+private fun CommandKey(label: String, enabled: Boolean, active: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape)
+        modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape)
             .background(if (active) DlColor.AccentSubtle else DlColor.Card)
             .border(1.dp, if (active) DlColor.Accent else DlColor.Divider, shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -533,13 +492,14 @@ private fun TestChatRow(event: DebugEvent, set: CommandSet) {
         else -> DlTone.Neutral
     }
     val direction = when (event.kind) {
-        "TX" -> "TX"
-        "RX_BLOCK" -> "RX"
-        "NOTIFICATION" -> "NTF"
-        "INDICATION" -> "IND"
-        "READ" -> "READ"
-        "ERROR" -> "ERR"
-        else -> event.kind.take(5)
+        "TX" -> "发送"
+        "RX_BLOCK" -> "接收"
+        "NOTIFICATION" -> "通知"
+        "INDICATION" -> "指示"
+        "READ" -> "读取"
+        "DESCRIPTOR_READ" -> "描述符"
+        "ERROR" -> "错误"
+        else -> event.kind.take(4)
     }
     val label = if (tx) {
         val bytes = event.bytes
@@ -568,90 +528,6 @@ private fun TestChatRow(event: DebugEvent, set: CommandSet) {
     }
 }
 
-@Composable
-private fun BindBleSheet(
-    model: CommandsViewModel,
-    gatt: GattState,
-    binding: ChannelBinding?,
-    onDismiss: () -> Unit,
-) {
-    var write by remember { mutableStateOf(binding?.writePath) }
-    var receive by remember { mutableStateOf(binding?.receivePath) }
-    var noResponse by remember { mutableStateOf(binding?.noResponse ?: false) }
-    val writable = gatt.services.flatMap { it.characteristics }.filter { it.properties and 12 != 0 }
-    val receivers = gatt.subscriptions.keys.toList()
-    DlSheet(onDismiss = onDismiss, title = "绑定 BLE 写入与接收端点") {
-        Text("发送走统一 GATT 队列；序列运行时锁定。", style = DlType.Caption)
-        Text("写入端点", style = DlType.RowTitle, modifier = Modifier.padding(top = 4.dp))
-        if (writable.isEmpty()) {
-            DlNotice("当前会话无可写特征值，请先在 GATT 页确认属性。", tone = DlTone.Warning)
-        }
-        writable.forEach { attribute ->
-            BindChoiceRow(
-                title = "${shortUuid(attribute.path.characteristic)} · 实例 ${attribute.path.instance}",
-                detail = "服务 ${shortUuid(attribute.path.service)} · ${propertiesText(attribute.properties)}",
-                selected = write == attribute.path,
-                onClick = { write = attribute.path },
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(
-                noResponse,
-                { noResponse = it },
-                colors = CheckboxDefaults.colors(checkedColor = DlColor.Accent, uncheckedColor = DlColor.TextTertiary),
-            )
-            Text("写无响应", style = DlType.Meta)
-        }
-        Text("接收端点（已订阅，必选）", style = DlType.RowTitle)
-        if (receivers.isEmpty()) {
-            DlNotice("当前会话无已订阅端点，请先在 GATT 页订阅。", tone = DlTone.Warning)
-        }
-        receivers.forEach { path ->
-            BindChoiceRow(
-                title = "${shortUuid(path.characteristic)} · 实例 ${path.instance}",
-                detail = "服务 ${shortUuid(path.service)}",
-                selected = receive == path,
-                onClick = { receive = path },
-            )
-        }
-        DlButton(
-            "绑定当前会话",
-            onClick = {
-                model.bind(TransportType.BLE, write, receive, noResponse)
-                onDismiss()
-            },
-            enabled = write != null && receive != null,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        )
-    }
-}
-
-@Composable
-private fun BindChoiceRow(title: String, detail: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = DlType.MonoSmall.copy(color = DlColor.TextPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = DlType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (selected) Icon(CheckGlyph, "已选择", Modifier.size(16.dp), tint = DlColor.Accent)
-    }
-}
-
-private fun shortUuid(uuid: UUID): String = uuid.toString().take(8).uppercase()
-
-private fun propertiesText(properties: Int): String = listOf(
-    2 to "Read",
-    4 to "Write NR",
-    8 to "Write",
-    16 to "Notify",
-    32 to "Indicate",
-).filter { properties and it.first != 0 }.joinToString(" · ") { it.second }
-
 private fun defaultChatFileName(setName: String): String {
     val safe = setName.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(40).ifBlank { "test" }
     val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
@@ -678,12 +554,12 @@ private fun buildTestChatText(
         appendLine("=".repeat(64))
         events.forEach { event ->
             val direction = when (event.kind) {
-                "TX" -> "TX"
-                "RX_BLOCK" -> "RX"
-                "NOTIFICATION" -> "NTF"
-                "INDICATION" -> "IND"
-                "READ" -> "READ"
-                "ERROR" -> "ERR"
+                "TX" -> "发送"
+                "RX_BLOCK" -> "接收"
+                "NOTIFICATION" -> "通知"
+                "INDICATION" -> "指示"
+                "READ" -> "读取"
+                "ERROR" -> "错误"
                 else -> event.kind
             }
             val label = if (event.kind == "TX") {

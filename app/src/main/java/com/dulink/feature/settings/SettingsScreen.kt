@@ -71,9 +71,9 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
             DlPageTitle("设置")
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState())
-                    .padding(horizontal = DlDimen.PagePadding).padding(bottom = 28.dp),
+                    .padding(horizontal = DlDimen.PagePadding).padding(top = 4.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                DlSectionLabel("调试偏好")
                 DlCard {
                     DlRow(
                         "默认发送格式",
@@ -87,11 +87,9 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
                         onClick = { selection = "ending" },
                     )
                 }
-                DlSectionLabel("指令与数据")
                 DlCard {
                     DlRow("本地指令集", onClick = onCommands)
                 }
-                DlSectionLabel("系统与权限")
                 DlCard {
                     DlRow("系统蓝牙", onClick = {
                         logger.user("设置", "打开系统蓝牙设置")
@@ -103,11 +101,9 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
                         open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
                     })
                 }
-                DlSectionLabel("外观")
                 DlCard {
                     DlRow("主题", value = theme.label, onClick = { selection = "theme" })
                 }
-                DlSectionLabel("诊断与日志", trailing = "总量上限 100 MiB")
                 loggingFailure?.let { DlNotice(it, tone = DlTone.Danger) }
                 DlCard {
                     DlRow(
@@ -142,12 +138,6 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
                         )
                     }
                 }
-                Text(
-                    "日志每片最多 2 MiB，总量 100 MiB，超限删除最旧文件。OTA 只记录阶段和总用时；固件保存在 bin 目录。",
-                    style = DlType.Caption,
-                    modifier = Modifier.padding(start = 2.dp, top = 8.dp, end = 2.dp),
-                )
-                DlSectionLabel("关于")
                 DlCard {
                     DlRow(stringResource(R.string.about), onClick = { selection = "about" })
                     DlDivider(startPadding = 14.dp)
@@ -168,7 +158,7 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
         DlAlertDialog(
             title = title,
             onDismiss = { selection = null },
-            confirmLabel = if (key == "about") "知道了" else "关闭",
+            confirmLabel = "关闭",
             onConfirm = { selection = null },
             dismissLabel = null,
             text = {
@@ -180,7 +170,6 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
                             DlTag("v${BuildConfig.VERSION_NAME}", tone = DlTone.Neutral)
                         }
                         Text(stringResource(R.string.about_body), style = DlType.BodySecondary, modifier = Modifier.padding(top = 8.dp))
-                        DlNotice("系统配对不等于调试通道；OTA 完成后需重启核对版本。", modifier = Modifier.padding(top = 4.dp))
                     }
                     "theme" -> ThemeMode.entries.forEach { mode ->
                         ChoiceRow(mode.label, theme == mode) {

@@ -4,8 +4,11 @@ import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,10 +27,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dulink.core.commands.*
@@ -35,33 +41,28 @@ import com.dulink.core.data.ImportChoice
 import com.dulink.core.model.*
 import com.dulink.designsystem.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack: () -> Unit, onTest: (String) -> Unit) {
     val sets by model.sets.collectAsStateWithLifecycle()
-    val runs by model.runs.collectAsStateWithLifecycle()
     val runner by model.runner.collectAsStateWithLifecycle()
     val feedback by model.feedback.collectAsStateWithLifecycle()
     val preview by model.preview.collectAsStateWithLifecycle()
-    val binding by model.binding.collectAsStateWithLifecycle()
-    val connection by model.connection.collectAsStateWithLifecycle()
-    val gatt by model.gatt.collectAsStateWithLifecycle()
     val draft by model.draft.collectAsStateWithLifecycle()
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var text by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var editError by rememberSaveable { mutableStateOf("") }
-    var type by remember { mutableStateOf(initialType ?: TransportType.CLASSIC_SPP) }
-    var write by remember { mutableStateOf<GattPath?>(null) }
-    var receive by remember { mutableStateOf<GattPath?>(null) }
-    var noResponse by rememberSaveable { mutableStateOf(false) }
-    var showBinding by rememberSaveable { mutableStateOf(initialType == TransportType.BLE) }
-    var showHistory by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<CommandSet?>(null) }
+    // 多选删除模式：点顶部"删除"进入，勾选后一次批量删除。
+    var selectMode by rememberSaveable { mutableStateOf(false) }
+    val checkedIds = remember { mutableStateListOf<String>() }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
     var editCommand by remember { mutableStateOf<Command?>(null) }
     var exportSet by remember { mutableStateOf<CommandSet?>(null) }
     var draftInput by rememberSaveable { mutableStateOf("") }
-    var confirmClear by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     LaunchedEffect(feedback) {
         if (feedback.isBlank()) return@LaunchedEffect
@@ -71,34 +72,34 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
         if (notice == feedback) notice = ""
     }
     LaunchedEffect(draft) { draftInput = draft?.payload.orEmpty() }
-    // SPP 只有一个 socket，进入指令集页即自动绑定当前会话，省掉一次手动点击。
-    LaunchedEffect(initialType, connection.spp, binding) {
-        if (initialType != TransportType.CLASSIC_SPP) return@LaunchedEffect
-        val link = connection.spp
-        if (link is LinkState.Ready && binding?.sessionId != link.sessionId) {
-            model.bind(TransportType.CLASSIC_SPP, null, null, false, quiet = true)
-        }
-    }
     val context = LocalContext.current
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::read) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> if (uri != null) exportSet?.let { model.export(uri, it) } }
     val selected = sets.firstOrNull { it.id == selectedId }
-    BackHandler(enabled = text != null || selectedId != null) {
-        if (text != null) { text = null; editError = "" } else selectedId = null
+    BackHandler(enabled = text != null || selectedId != null || selectMode) {
+        when {
+            text != null -> { text = null; editError = "" }
+            selectedId != null -> selectedId = null
+            else -> { selectMode = false; checkedIds.clear() }
+        }
     }
     val running = runner.phase == "RUNNING"
     val title = when {
         text != null -> if (editing) "编辑指令集 JSON" else "粘贴 JSON"
         selected != null -> "指令集"
+        selectMode -> "选择要删除的指令集"
         else -> "指令集与序列"
     }
     Column(Modifier.fillMaxSize().background(DlColor.Page)) {
         DlTopBar(
             title = title,
             onBack = {
-                if (text != null) { text = null; editError = "" }
-                else if (selectedId != null) selectedId = null
-                else onBack()
+                when {
+                    text != null -> { text = null; editError = "" }
+                    selectedId != null -> selectedId = null
+                    selectMode -> { selectMode = false; checkedIds.clear() }
+                    else -> onBack()
+                }
             },
         )
         if (notice.isNotEmpty()) {
@@ -148,26 +149,59 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BulkImportActions(
-                            model = model,
-                            onImported = { set -> selectedId = set.id },
-                            modifier = Modifier.weight(2f),
-                            onAdvancedImport = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
-                            onPasteJson = {
-                                editing = false
-                                text = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                            },
-                        )
-                        DlButton(
-                            "运行记录",
-                            onClick = { showHistory = !showHistory },
-                            style = if (showHistory) DlButtonStyle.Tonal else DlButtonStyle.Outline,
-                            leading = HistoryGlyph,
-                            dense = true,
-                            height = 38.dp,
-                            modifier = Modifier.weight(1f),
-                        )
+                    if (selectMode) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DlButton(
+                                "全选",
+                                onClick = {
+                                    if (checkedIds.size == sets.size) checkedIds.clear()
+                                    else { checkedIds.clear(); sets.forEach { checkedIds.add(it.id) } }
+                                },
+                                style = DlButtonStyle.Outline,
+                                dense = true,
+                                height = 38.dp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            DlButton(
+                                "删除所选 ${checkedIds.size}",
+                                onClick = { confirmBatchDelete = true },
+                                style = DlButtonStyle.Danger,
+                                enabled = checkedIds.isNotEmpty(),
+                                dense = true,
+                                height = 38.dp,
+                                modifier = Modifier.weight(2f),
+                            )
+                            DlButton(
+                                "取消",
+                                onClick = { selectMode = false; checkedIds.clear() },
+                                style = DlButtonStyle.Ghost,
+                                dense = true,
+                                height = 38.dp,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BulkImportActions(
+                                model = model,
+                                onImported = { set -> selectedId = set.id },
+                                modifier = Modifier.weight(2f),
+                                onAdvancedImport = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                                onPasteJson = {
+                                    editing = false
+                                    text = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                },
+                            )
+                            DlButton(
+                                "删除",
+                                onClick = { selectMode = true; checkedIds.clear() },
+                                style = DlButtonStyle.Outline,
+                                leading = ClearGlyph,
+                                dense = true,
+                                height = 38.dp,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
                 runner.record?.let { record ->
@@ -220,98 +254,6 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                         }
                     }
                 }
-                if (showHistory) {
-                    item {
-                        Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("运行记录", style = DlType.RowTitle, modifier = Modifier.weight(1f))
-                            Text("最近 100 次", style = DlType.Caption)
-                            Spacer(Modifier.width(8.dp))
-                            DlButton(
-                                "清空",
-                                onClick = { confirmClear = true },
-                                style = DlButtonStyle.Tonal,
-                                leading = ClearGlyph,
-                                dense = true,
-                                height = 34.dp,
-                                enabled = !running && runs.isNotEmpty(),
-                            )
-                        }
-                    }
-                    if (runs.isEmpty()) item {
-                        Text(
-                            "暂无运行记录",
-                            style = DlType.Caption,
-                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 10.dp),
-                        )
-                    }
-                    items(runs, key = { "run:${it.id}" }) { run ->
-                        HistoricalRun(run)
-                    }
-                }
-                item {
-                    DlCard {
-                        DlRow(
-                            "通道绑定",
-                            subtitle = binding?.let { "${if (it.type == TransportType.BLE) "BLE" else "SPP"} · 会话 ${it.sessionId}" }
-                                ?: if (type == TransportType.CLASSIC_SPP) "SPP 未连接，返回 SPP 页连接后自动绑定" else "未绑定，发送前需绑定当前会话",
-                            onClick = { showBinding = !showBinding },
-                            showChevron = false,
-                            trailing = { DlChevron(showBinding) },
-                        )
-                        if (showBinding) {
-                            Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    if (type == TransportType.BLE) "需先在 GATT 页订阅接收端点；切换会话后重新绑定。"
-                                    else "SPP 使用当前会话，无需选择端点；切换设备后重新进入本页即可。",
-                                    style = DlType.Caption,
-                                )
-                                DlSegmented(
-                                    options = listOf("BLE", "SPP"),
-                                    selectedIndex = if (type == TransportType.BLE) 0 else 1,
-                                    onSelect = { type = if (it == 0) TransportType.BLE else TransportType.CLASSIC_SPP },
-                                    monospace = true,
-                                )
-                                val link = if (type == TransportType.BLE) connection.ble else connection.spp
-                                Text(
-                                    if (link is LinkState.Ready) "当前会话 ${link.sessionId}：${link.endpoint.displayName ?: link.endpoint.address}" else "通道尚未 Ready，请返回工作页连接",
-                                    style = DlType.Meta,
-                                )
-                                if (type == TransportType.BLE) {
-                                    Text("写入端点", style = DlType.Caption)
-                                    val writable = gatt.services.flatMap { it.characteristics }.filter { it.properties and 12 != 0 }
-                                    if (writable.isEmpty()) Text("暂无可用写入端点", style = DlType.Caption)
-                                    writable.forEach { attribute ->
-                                        DlRow(
-                                            attribute.path.toString(),
-                                            monoTitle = true,
-                                            value = if (write == attribute.path) "已选" else null,
-                                            onClick = { write = attribute.path },
-                                            showChevron = false,
-                                            minHeight = 42.dp,
-                                        )
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Checkbox(noResponse, { noResponse = it }, colors = CheckboxDefaults.colors(checkedColor = DlColor.Accent, uncheckedColor = DlColor.TextTertiary))
-                                        Text("写无响应", style = DlType.Meta)
-                                    }
-                                    Text("接收端点（已订阅）", style = DlType.Caption)
-                                    if (gatt.subscriptions.isEmpty()) Text("暂无已订阅端点", style = DlType.Caption)
-                                    gatt.subscriptions.keys.forEach { path ->
-                                        DlRow(
-                                            path.toString(),
-                                            monoTitle = true,
-                                            value = if (receive == path) "已选" else null,
-                                            onClick = { receive = path },
-                                            showChevron = false,
-                                            minHeight = 42.dp,
-                                        )
-                                    }
-                                }
-                                DlButton("绑定当前会话", onClick = { model.bind(type, write, receive, noResponse) }, enabled = link is LinkState.Ready && !running, modifier = Modifier.fillMaxWidth())
-                            }
-                        }
-                    }
-                }
                 if (selected == null) {
                     if (sets.isEmpty()) item {
                         DlEmptyState(
@@ -323,12 +265,26 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                         )
                     }
                     items(sets, key = { it.id }) { set ->
-                        DlCard {
-                            DlRow(
-                                set.name,
-                                subtitle = "${set.vendor ?: "通用厂商"} · ${set.transportScope ?: "通用传输"} · ${set.commands.size} 指令 / ${set.sequences.size} 序列",
-                                onClick = { selectedId = set.id },
+                        if (selectMode) {
+                            SelectableSetRow(
+                                title = set.name,
+                                subtitle = "${set.vendor ?: "通用厂商"} · ${set.commands.size} 指令 / ${set.sequences.size} 序列",
+                                checked = set.id in checkedIds,
+                                onToggle = {
+                                    if (set.id in checkedIds) checkedIds.remove(set.id) else checkedIds.add(set.id)
+                                },
                             )
+                        } else {
+                            // 左滑露出红色删除按钮；点按钮弹确认框，与"删除"入口共用同一确认流程。
+                            SwipeToDeleteRow(onDelete = { confirmDelete = set }) {
+                                DlCard {
+                                    DlRow(
+                                        set.name,
+                                        subtitle = "${set.vendor ?: "通用厂商"} · ${set.transportScope ?: "通用传输"} · ${set.commands.size} 指令 / ${set.sequences.size} 序列",
+                                        onClick = { selectedId = set.id },
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {
@@ -414,20 +370,6 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
             }
         }
     }
-    if (confirmClear) {
-        DlAlertDialog(
-            title = "清空运行记录？",
-            onDismiss = { confirmClear = false },
-            confirmLabel = "清空",
-            danger = true,
-            onConfirm = { model.clearHistory(); confirmClear = false },
-            dismissLabel = "取消",
-            text = {
-                Text("将删除本机全部 ${runs.size} 条序列运行记录，不可恢复。", style = DlType.BodySecondary)
-                Text("指令集与序列定义不受影响。", style = DlType.Caption)
-            },
-        )
-    }
     preview?.let { set ->
         val conflict = sets.any { it.id == set.id }
         var copyName by remember(set) { mutableStateOf("${set.name} 副本") }
@@ -466,6 +408,28 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
             text = {
                 Text("「${set.name}」", style = DlType.RowTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("命令及序列将一并删除，已有运行记录保留。", style = DlType.BodySecondary)
+            },
+        )
+    }
+    if (confirmBatchDelete) {
+        DlAlertDialog(
+            title = "删除所选指令集？",
+            onDismiss = { confirmBatchDelete = false },
+            confirmLabel = "删除 ${checkedIds.size} 组",
+            danger = true,
+            onConfirm = {
+                model.deleteMany(checkedIds.toList())
+                selectMode = false; checkedIds.clear(); confirmBatchDelete = false
+            },
+            dismissLabel = "取消",
+            text = {
+                Text("命令及序列将一并删除，已有运行记录保留。", style = DlType.BodySecondary)
+                checkedIds.take(6).forEach { id ->
+                    sets.firstOrNull { it.id == id }?.let {
+                        Text("· ${it.name}", style = DlType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (checkedIds.size > 6) Text("…以及另外 ${checkedIds.size - 6} 组", style = DlType.Caption)
             },
         )
     }
@@ -523,6 +487,78 @@ private fun encodingShort(value: InputEncoding) = when (value) {
     InputEncoding.UTF8 -> "UTF-8"
 }
 
+/** 左滑露出的删除按钮宽度。 */
+private val SwipeRevealWidth = 84.dp
+
+/**
+ * 左滑删除行：按住卡片向左拖动露出红色删除按钮，点按钮触发删除，未拖过半程松手自动弹回。
+ * 只响应水平拖拽，不影响 LazyColumn 的纵向滚动。
+ */
+@Composable
+private fun SwipeToDeleteRow(onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val revealPx = with(LocalDensity.current) { SwipeRevealWidth.toPx() }
+    val offsetX = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    fun settle() {
+        scope.launch {
+            val target = if (offsetX.value < -revealPx / 2) -revealPx else 0f
+            offsetX.animateTo(target, tween(180))
+        }
+    }
+    Box(Modifier.fillMaxWidth()) {
+        // 背景：卡片左移后右侧露出的删除按钮。
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
+            Row(
+                Modifier.fillMaxHeight().width(SwipeRevealWidth)
+                    .clip(RoundedCornerShape(DlDimen.CardCorner))
+                    .background(DlColor.ErrorSubtle)
+                    .clickable(role = Role.Button) {
+                        scope.launch { offsetX.animateTo(0f, tween(160)) }
+                        onDelete()
+                    },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(ClearGlyph, null, Modifier.size(15.dp), tint = DlColor.Error)
+                Spacer(Modifier.width(4.dp))
+                Text("删除", style = DlType.Meta.copy(color = DlColor.Error, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+            }
+        }
+        // 前景卡片：跟随手势左移。
+        Box(
+            Modifier.offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .pointerInput(revealPx) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = { settle() },
+                        onDragCancel = { settle() },
+                    ) { change, dragAmount ->
+                        val current = offsetX.value
+                        val next = (current + dragAmount).coerceIn(-revealPx, 0f)
+                        if (dragAmount < 0f || current < 0f) {
+                            change.consume()
+                            scope.launch { offsetX.snapTo(next) }
+                        }
+                    }
+                },
+        ) { content() }
+    }
+}
+
+/** 多选删除模式下的指令集行：勾选框 + 名称，整行可点切换选中。 */
+@Composable
+private fun SelectableSetRow(title: String, subtitle: String, checked: Boolean, onToggle: () -> Unit) {
+    DlCard {
+        DlRow(
+            title,
+            subtitle = subtitle,
+            onClick = onToggle,
+            leading = {
+                Checkbox(checked, onCheckedChange = { onToggle() }, colors = CheckboxDefaults.colors(checkedColor = DlColor.Accent, uncheckedColor = DlColor.TextTertiary))
+            },
+        )
+    }
+}
+
 @Composable
 private fun MiniAction(    label: String,
     icon: ImageVector? = null,
@@ -549,27 +585,6 @@ private fun MiniAction(    label: String,
             Spacer(Modifier.width(4.dp))
         }
         Text(label, style = DlType.Caption.copy(color = fg, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, fontFamily = FontFamily.Default), maxLines = 1)
-    }
-}
-
-@Composable
-private fun HistoricalRun(run: RunRecord) {
-    var expanded by rememberSaveable(run.id) { mutableStateOf(false) }
-    DlCard {
-        DlRow(
-            run.name,
-            subtitle = "${run.attempts.size} 次尝试",
-            value = run.status,
-            onClick = { expanded = !expanded },
-            showChevron = false,
-            trailing = { DlChevron(expanded) },
-        )
-        if (expanded) {
-            Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (run.message.isNotEmpty()) Text(run.message, style = DlType.Meta)
-                run.attempts.forEach { AttemptRow(it) }
-            }
-        }
     }
 }
 

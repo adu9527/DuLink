@@ -47,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dulink.app.DuLinkApplication
+import com.dulink.core.data.InputPreferences
 import com.dulink.core.model.*
 import com.dulink.designsystem.*
 import kotlin.math.roundToInt
@@ -68,7 +70,8 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
     var minimumRssi by rememberSaveable { mutableStateOf<Int?>(null) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
-    var uuid by rememberSaveable { mutableStateOf(DefaultSppUuid) }
+    // 点击"连接 SPP"先弹确认框；这里暂存待连接端点，UUID 在弹框里确认（默认 1101，可存多套配置）。
+    var sppUuidTarget by remember { mutableStateOf<TransportEndpoint?>(null) }
     var foreground by remember { mutableStateOf(true) }
     var refreshGeneration by remember { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
@@ -200,7 +203,11 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                                 } else if (pairingOnly) {
                                     DlButton("查看设备", onClick = { waitingPair = endpoint.address; model.pair(endpoint) }, enabled = discovery.pairingAddress == null, modifier = Modifier.fillMaxWidth(), height = 42.dp)
                                 } else {
-                                    DeviceActions({ model.connect(endpoint, uuid); onConnected(endpoint.type) }, if (classic) "连接 SPP" else "连接 BLE")
+                                    // SPP 先弹 UUID 确认框再连接；BLE 不需要 UUID。
+                                    DeviceActions(
+                                        if (classic) ({ sppUuidTarget = endpoint }) else ({ model.connect(endpoint, DefaultSppUuid); onConnected(endpoint.type) }),
+                                        if (classic) "连接 SPP" else "连接 BLE",
+                                    )
                                 }
                             }
                         }
@@ -263,38 +270,27 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                         }
                         Spacer(Modifier.weight(1f))
                         if (filtered) Text("$visible / $total 台", style = DlType.MonoSmall)
-                        if (!pairingOnly && !selectOnly) {
+                        if (!classic && !pairingOnly && !selectOnly) {
                             TextButton(
                                 onClick = { advanced = !advanced },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 modifier = Modifier.heightIn(min = 32.dp),
                             ) {
-                                Text(if (classic) "连接配置" else "精细筛选", style = DlType.Caption.copy(color = DlColor.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+                                Text("精细筛选", style = DlType.Caption.copy(color = DlColor.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
                                 Spacer(Modifier.width(3.dp))
                                 DlChevron(advanced, tint = DlColor.Accent)
                             }
                         }
                     }
-                    if (advanced) {
-                        if (classic) {
-                            Spacer(Modifier.height(6.dp))
-                            DlTextField(
-                                value = uuid,
-                                onValueChange = { uuid = it },
-                                label = "RFCOMM 服务 UUID",
-                                monospace = true,
-                            )
-                            Text("按目标服务填写；默认标准串口 UUID。", style = DlType.Caption, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
-                        } else {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(minimumRssi?.let { "最低信号 $it dBm" } ?: "最低信号 不限制", style = DlType.Meta, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { minimumRssi = null; query = "" }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                    Text("重置", style = DlType.Button.copy(color = DlColor.Accent))
-                                }
+                    if (advanced && !classic) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(minimumRssi?.let { "最低信号 $it dBm" } ?: "最低信号 不限制", style = DlType.Meta, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { minimumRssi = null; query = "" }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                Text("重置", style = DlType.Button.copy(color = DlColor.Accent))
                             }
-                            Slider(value = (minimumRssi ?: -100).toFloat(), onValueChange = { minimumRssi = it.roundToInt() }, valueRange = -100f..-30f, steps = 69, modifier = Modifier.semantics { contentDescription = "最低 RSSI，单位 dBm" })
-                            Text("只显示 RSSI ≥ 阈值；越接近 0 信号越强。", style = DlType.Caption)
                         }
+                        Slider(value = (minimumRssi ?: -100).toFloat(), onValueChange = { minimumRssi = it.roundToInt() }, valueRange = -100f..-30f, steps = 69, modifier = Modifier.semantics { contentDescription = "最低 RSSI，单位 dBm" })
+                        Text("只显示 RSSI ≥ 阈值；越接近 0 信号越强。", style = DlType.Caption)
                     }
                     if (!canAct) {
                         Spacer(Modifier.height(10.dp))
@@ -382,7 +378,7 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                                     )
                                 } else {
                                     Text("可能提示系统配对；SPP 支持需实测。", style = DlType.Caption)
-                                    DeviceActions({ model.connect(endpoint, uuid); onConnected(TransportType.CLASSIC_SPP) }, "连接 SPP")
+                                    DeviceActions({ sppUuidTarget = endpoint }, "连接 SPP")
                                 }
                             }
                         }
@@ -421,6 +417,17 @@ fun ScanScreen(model: DebugViewModel, onBack: () -> Unit, initialClassic: Boolea
                     }
                 }
             }
+        }
+        sppUuidTarget?.let { target ->
+            SppUuidDialog(
+                title = "SPP 连接配置",
+                onDismiss = { sppUuidTarget = null },
+                onConfirm = { value ->
+                    model.connect(target, value)
+                    sppUuidTarget = null
+                    onConnected(TransportType.CLASSIC_SPP)
+                },
+            )
         }
     }
 }
@@ -555,13 +562,6 @@ private fun AdvertisementDetails(device: ScanDevice, onConnect: () -> Unit, sele
 
 @Composable
 private fun DeviceActions(onConnect: () -> Unit, label: String) {
-    // 只保留连接动作；单按钮限宽居中，避免占满整行后显得笨重。
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        DlButton(
-            label,
-            onClick = onConnect,
-            modifier = Modifier.widthIn(min = 168.dp, max = 220.dp).fillMaxWidth(),
-            height = 42.dp,
-        )
-    }
+    // 与展开区其它动作一致：占满整行宽度，避免按钮偏窄显得不协调。
+    DlButton(label, onClick = onConnect, modifier = Modifier.fillMaxWidth(), height = 42.dp)
 }

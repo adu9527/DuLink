@@ -6,6 +6,7 @@ import android.os.Process
 import androidx.core.content.edit
 import com.dulink.BuildConfig
 import com.dulink.core.commands.BesK3Template
+import com.dulink.core.commands.X10Template
 import com.dulink.core.data.ConnectionRepository
 import com.dulink.core.data.CommandRepository
 import com.dulink.core.data.DebugPreferences
@@ -16,6 +17,8 @@ import com.dulink.core.storage.AppStorage
 import kotlinx.coroutines.*
 
 private const val SEED_BES_K3 = "seed.bes_k3.v1"
+private const val SEED_X10_LEFT = "seed.x10_left.v1"
+private const val SEED_X10_RIGHT = "seed.x10_right.v1"
 private const val CLEAN_LEGACY_SAMPLE = "clean.legacy_sample.v1"
 private const val LEGACY_SAMPLE_NAME = "合成示例（请按真实协议修改）"
 
@@ -67,11 +70,25 @@ class DuLinkApplication : Application() {
                 flags.edit { putBoolean(CLEAN_LEGACY_SAMPLE, true) }
             }
         }
-        if (flags.getBoolean(SEED_BES_K3, false)) return
-        runCatching { commandRepository.ensureSeed(BesK3Template.toCommandSet()) }.onSuccess { seeded ->
-            if (seeded) systemLogger.user("指令集", "写入内置 ${BesK3Template.SET_NAME}")
-            flags.edit { putBoolean(SEED_BES_K3, true) }
+        if (!flags.getBoolean(SEED_BES_K3, false)) {
+            runCatching { commandRepository.ensureSeed(BesK3Template.toCommandSet()) }
+                .onSuccess { seeded -> if (seeded) systemLogger.user("指令集", "写入内置 ${BesK3Template.SET_NAME}") }
+                .onFailure { systemLogger.error("指令集", "内置 ${BesK3Template.SET_NAME} 写入失败：${it.message}") }
+                .also { flags.edit { putBoolean(SEED_BES_K3, true) } }
         }
+        seedX10(flags, SEED_X10_LEFT, X10Template.Side.LEFT, X10Template.SET_NAME_LEFT)
+        seedX10(flags, SEED_X10_RIGHT, X10Template.Side.RIGHT, X10Template.SET_NAME_RIGHT)
+    }
+
+    /** 内置 X10 左右耳指令集只写一次；写入失败不置标记，下次启动重试。 */
+    private suspend fun seedX10(flags: android.content.SharedPreferences, flag: String, side: X10Template.Side, label: String) {
+        if (flags.getBoolean(flag, false)) return
+        runCatching { commandRepository.ensureSeed(X10Template.toCommandSet(side)) }
+            .onSuccess { seeded ->
+                if (seeded) systemLogger.user("指令集", "写入内置 $label")
+                flags.edit { putBoolean(flag, true) }
+            }
+            .onFailure { systemLogger.error("指令集", "内置 $label 写入失败：${it.message}") }
     }
 
     private fun observeConnectionState() {

@@ -82,6 +82,7 @@ fun SppTerminalScreen(
     var paused by remember { mutableStateOf(false) }
     var frozen by remember { mutableStateOf(LogWindow()) }
     var settings by remember { mutableStateOf(false) }
+    var uuidDialog by remember { mutableStateOf(false) }
     var filterMenu by remember { mutableStateOf(false) }
     var endingMenu by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<DebugEvent?>(null) }
@@ -276,12 +277,11 @@ fun SppTerminalScreen(
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        ManageCommandsEntry(onCommands)
-                        Spacer(Modifier.weight(1f))
-                        ToolPill(PlayGlyph, "测试模式", enabled = !running, onClick = onTest)
-                        Spacer(Modifier.width(6.dp))
-                        ToolPill(RefreshGlyph, "重连 SPP", enabled = !busy && !running && link !is LinkState.Connecting, onClick = onReconnect)
+                        // 左对齐 + 等分自适应宽度，与下方输入行保持同一边距节奏。
+                        ToolPill(PlayGlyph, "测试模式", enabled = !running, onClick = onTest, modifier = Modifier.weight(1f))
+                        ToolPill(RefreshGlyph, "重连 SPP", enabled = !busy && !running && link !is LinkState.Connecting, onClick = onReconnect, modifier = Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DlEncodingSelector(encoding, { encoding = it; saveFormat() }, Modifier.weight(1f), enabled = !busy && !running)
@@ -365,7 +365,6 @@ fun SppTerminalScreen(
                     Column(Modifier.weight(1f)) {
                         Text(endpoint.displayName ?: "名称未获取", style = DlType.RowTitle)
                         Text(endpoint.address, style = DlType.MonoSmall)
-                        Text("SPP · 会话 ${session ?: "—"}", style = DlType.Caption)
                     }
                     DlTag(
                         if (connected) "已连接" else "未连接",
@@ -379,6 +378,10 @@ fun SppTerminalScreen(
                     // 不预先断开：保持旧通道可用，连接新设备时由 connect() 替换旧 socket。
                     onSelect()
                 }
+                DlSheetAction(SwapGlyph, "切换 SPP UUID", subtitle = preferences.sppUuid) {
+                    settings = false
+                    uuidDialog = true
+                }
                 DlSheetAction(TerminalGlyph, "管理产测指令序列") {
                     settings = false
                     onCommands()
@@ -391,11 +394,22 @@ fun SppTerminalScreen(
                     settings = false
                     model.disconnect(TransportType.CLASSIC_SPP)
                 }
-                DlDivider()
-                Text("保留最近 2000 条；暂停只停显示。", style = DlType.Caption)
-                Text("RX 是接收块，不保证完整帧。", style = DlType.Caption)
             }
         }
+    }
+    if (uuidDialog) {
+        SppUuidDialog(
+            title = "切换 SPP UUID",
+            confirmLabel = "保存并重连",
+            onDismiss = { uuidDialog = false },
+            onConfirm = { value ->
+                uuidDialog = false
+                // 与"重连 SPP"一致：断开当前通道后立刻用新 UUID 重建。
+                app.systemLogger.user("连接", "切换 SPP UUID", mapOf("address" to endpoint.address, "uuid" to value))
+                model.disconnect(TransportType.CLASSIC_SPP)
+                model.connect(endpoint, value)
+            },
+        )
     }
     if (saveDialog) {
         val preview = remember(input, encoding, ending) {
@@ -527,40 +541,15 @@ private fun MessageBubble(event: DebugEvent, textPreview: Boolean, onClick: () -
     }
 }
 
-/** 指令集入口：只保留一个带图标的小胶囊，不再罗列可填入的普通命令。 */
 @Composable
-private fun ManageCommandsEntry(onClick: () -> Unit) {
-    Row(
-        Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp))
-            .background(DlColor.AccentSubtle)
-            .clickable(role = Role.Button, onClickLabel = "管理产测指令序列", onClick = onClick)
-            .padding(horizontal = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(TerminalGlyph, null, Modifier.size(14.dp), tint = DlColor.Accent)
-        Spacer(Modifier.width(5.dp))
-        Text(
-            "管理产测指令序列",
-            style = DlType.Meta.copy(
-                color = DlColor.Accent,
-                fontSize = 12.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 150.dp),
-        )
-    }
-}
-
-@Composable
-private fun ToolPill(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun ToolPill(icon: ImageVector, label: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val foreground = if (enabled) DlColor.TextSecondary else DlColor.TextDisabled
     Row(
-        Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(DlColor.Inset)
+        modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(DlColor.Inset)
             .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
         Icon(icon, null, Modifier.size(14.dp), tint = foreground)
         Spacer(Modifier.width(5.dp))

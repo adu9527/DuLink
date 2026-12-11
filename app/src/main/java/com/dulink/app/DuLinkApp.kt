@@ -243,7 +243,6 @@ fun DuLinkApp(repository: ConnectionRepository) {
                                 transport,
                                 { backStack.removeLastOrNull() },
                                 { setId -> backStack.add(TestRun(setId, transport.name)) },
-                                { backStack.add(Commands()) },
                             )
                         }
                         entry<TestRun> { key ->

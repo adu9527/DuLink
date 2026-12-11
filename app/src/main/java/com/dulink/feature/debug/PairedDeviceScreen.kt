@@ -14,29 +14,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.dulink.app.DuLinkApplication
-import com.dulink.core.data.InputPreferences
 import com.dulink.core.model.*
 import com.dulink.designsystem.*
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 @Composable
 fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> Unit, onSpp: () -> Unit, target: TransportEndpoint? = null, onSystemAction: (TransportEndpoint, Boolean) -> Unit) {
     val connection by model.connection.collectAsStateWithLifecycle()
     val discovery by model.discovery.collectAsStateWithLifecycle()
     val endpoint = target ?: connection.pairedEndpoint
-    val app = LocalContext.current.applicationContext as DuLinkApplication
     val scope = rememberCoroutineScope()
     var uuidVisible by rememberSaveable { mutableStateOf(false) }
-    var uuid by rememberSaveable { mutableStateOf("") }
-    var uuidError by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val paired = endpoint != null && (connection.pairedEndpoint?.address == endpoint.address || (discovery.classic + discovery.blePaired).any { it.address == endpoint.address })
     val systemConnected = endpoint != null && connection.systemConnectedEndpoints.any { it.address == endpoint.address }
@@ -119,7 +112,7 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
                 onClick = {
                     pickedChannel = TransportType.CLASSIC_SPP
                     if (endpoint?.type == TransportType.CLASSIC_SPP && connection.spp !is LinkState.Ready) {
-                        uuid = InputPreferences().sppUuid; uuidError = null; uuidVisible = true
+                        uuidVisible = true
                     } else onSpp()
                 },
             )
@@ -145,51 +138,26 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
         }
     }
     if (uuidVisible) {
-        DlAlertDialog(
+        SppUuidDialog(
             title = "SPP 连接配置",
-            onDismiss = { if (!saving) uuidVisible = false },
             confirmLabel = if (saving) "正在连接…" else "确认连接",
-            confirmEnabled = !saving,
-            onConfirm = {
-                val value = uuid.trim()
-                val parsed = runCatching { UUID.fromString(value) }.getOrNull()
-                if (parsed == null || !parsed.toString().equals(value, ignoreCase = true)) {
-                    uuidError = "请输入完整 UUID：xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                } else {
-                    val selected = endpoint
-                    if (selected != null) {
-                        saving = true
-                        scope.launch {
-                            try {
-                                app.preferences.uuid(parsed.toString())
-                                model.connect(selected, parsed.toString())
-                                uuidVisible = false
-                                onSpp()
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                uuidError = "无法保存或发起连接，请重试"
-                            } finally {
-                                saving = false
-                            }
+            onDismiss = { if (!saving) uuidVisible = false },
+            onConfirm = { value ->
+                val selected = endpoint
+                if (selected != null) {
+                    saving = true
+                    scope.launch {
+                        try {
+                            model.connect(selected, value)
+                            uuidVisible = false
+                            onSpp()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            saving = false
                         }
                     }
                 }
-            },
-            dismissLabel = "取消",
-            text = {
-                Text(endpoint?.displayName ?: endpoint?.address.orEmpty(), style = DlType.RowTitle)
-                DlTextField(
-                    value = uuid,
-                    onValueChange = { uuid = it; uuidError = null },
-                    enabled = !saving,
-                    label = "RFCOMM 服务 UUID",
-                    monospace = true,
-                    isError = uuidError != null,
-                    supportingText = uuidError ?: "按目标设备填写",
-                    singleLine = true,
-                )
-                TextButtonCompat("使用标准串口 UUID", enabled = !saving) { uuid = InputPreferences().sppUuid; uuidError = null }
             },
         )
     }
@@ -246,15 +214,4 @@ private fun ChannelTile(
             tint = if (primary) foreground.copy(alpha = alpha) else DlColor.TextTertiary,
         )
     }
-}
-
-@Composable
-private fun TextButtonCompat(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Text(
-        label,
-        style = DlType.Button.copy(color = if (enabled) DlColor.Accent else DlColor.TextDisabled),
-        modifier = Modifier.clip(RoundedCornerShape(8.dp))
-            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-    )
 }

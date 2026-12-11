@@ -42,6 +42,13 @@ class CommandRepository(private val context: Context, databaseName: String = "co
     }
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { initialized.await(); dao.deleteSet(id); refresh() }
 
+    /** 批量删除指令集；一个事务内完成，避免中途失败留下半删状态。 */
+    suspend fun deleteAll(ids: Collection<String>) = withContext(Dispatchers.IO) {
+        initialized.await()
+        if (ids.isNotEmpty()) database.runInTransaction { ids.forEach { dao.deleteSet(it) } }
+        refresh()
+    }
+
     /**
      * 按名称删除指令集，用于清理早期版本遗留的合成示例。
      * 名称需完整匹配，避免误删用户自建集合。

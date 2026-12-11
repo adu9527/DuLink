@@ -20,8 +20,6 @@ class CommandsViewModel(private val app: DuLinkApplication) : ViewModel() {
     val preview = mutablePreview.asStateFlow()
     private val mutableFeedback = MutableStateFlow("")
     val feedback = mutableFeedback.asStateFlow()
-    private val mutableBinding = MutableStateFlow<ChannelBinding?>(null)
-    val binding = mutableBinding.asStateFlow()
     private val mutableDraft = MutableStateFlow<Command?>(null)
     val draft = mutableDraft.asStateFlow()
     private val mutableImportedId = MutableStateFlow<String?>(null)
@@ -96,31 +94,18 @@ class CommandsViewModel(private val app: DuLinkApplication) : ViewModel() {
         app.systemLogger.user("指令集", "删除", mapOf("name" to name, "id" to id))
     }
 
+    /** 多选批量删除：确认弹框通过后一次提交。 */
+    fun deleteMany(ids: Collection<String>) = work {
+        val names = ids.mapNotNull { id -> sets.value.firstOrNull { it.id == id }?.name }
+        app.commandRepository.deleteAll(ids)
+        mutableFeedback.value = "已删除 ${ids.size} 组指令集"
+        app.systemLogger.user("指令集", "批量删除", mapOf("count" to ids.size.toString(), "names" to names.joinToString(",")))
+    }
+
     fun export(uri: Uri, set: CommandSet) = work {
         app.commandRepository.export(uri, set)
         mutableFeedback.value = "JSON 已导出"
         app.systemLogger.user("指令集", "导出 JSON", mapOf("name" to set.name, "uri" to uri.toString()))
-    }
-
-    fun bind(type: TransportType, write: GattPath?, receive: GattPath?, noResponse: Boolean, quiet: Boolean = false) = work {
-        val link = if (type == TransportType.BLE) connection.value.ble else connection.value.spp
-        check(link is LinkState.Ready) { "请先在工作页连接通道" }
-        val binding = ChannelBinding(type, link.sessionId, write, receive, noResponse)
-        check(DebugByteChannel(app.connectionRepository, binding).valid()) { "请选择有效写入端点及已订阅接收端点" }
-        mutableBinding.value = binding
-        // 自动绑定时不刷提示条，避免从 SPP 进入就弹一条"已绑定"。
-        if (!quiet) mutableFeedback.value = "已绑定当前会话；切换会话后需重新绑定"
-        app.systemLogger.user(
-            "指令通道",
-            "绑定当前会话",
-            buildMap {
-                put("type", type.name)
-                put("session", link.sessionId.toString())
-                write?.let { put("write", it.toString()) }
-                receive?.let { put("receive", it.toString()) }
-                put("noResponse", noResponse.toString())
-            },
-        )
     }
 
     fun fill(command: Command) {
@@ -139,11 +124,30 @@ class CommandsViewModel(private val app: DuLinkApplication) : ViewModel() {
         mutableFeedback.value = "手动写入完成（不代表设备业务执行成功）"
     }
 
+    /**
+     * 发送通道直接取当前 Ready 会话，不再需要手动绑定：
+     * SPP 用当前会话；BLE 自动选首个可写特征值与已订阅接收端点。
+     */
     private fun channel(set: CommandSet): DebugByteChannel {
-        val b = requireNotNull(binding.value) { "请先绑定通道" }
-        val scope = if (b.type == TransportType.BLE) "BLE" else "SPP"
+        val snapshot = connection.value
+        val sppLink = snapshot.spp
+        val bleLink = snapshot.ble
+        val binding = when {
+            set.transportScope != "BLE" && sppLink is LinkState.Ready ->
+                ChannelBinding(TransportType.CLASSIC_SPP, sppLink.sessionId)
+            set.transportScope != "SPP" && bleLink is LinkState.Ready -> {
+                val attributes = gatt.value.services.flatMap { it.characteristics }
+                val withResponse = attributes.firstOrNull { it.properties and 8 != 0 }
+                val writePath = (withResponse ?: attributes.firstOrNull { it.properties and 4 != 0 })?.path
+                val receivePath = gatt.value.subscriptions.keys.firstOrNull()
+                check(writePath != null && receivePath != null) { "BLE 通道需先在 GATT 页订阅接收端点" }
+                ChannelBinding(TransportType.BLE, bleLink.sessionId, writePath, receivePath, noResponse = withResponse == null)
+            }
+            else -> error(if (set.transportScope == "BLE") "BLE 通道未连接，请先连接设备" else "SPP 通道未连接，请先连接设备")
+        }
+        val scope = if (binding.type == TransportType.BLE) "BLE" else "SPP"
         require(set.transportScope == null || set.transportScope == scope) { "指令集传输范围不适用于当前通道" }
-        return DebugByteChannel(app.connectionRepository, b)
+        return DebugByteChannel(app.connectionRepository, binding)
     }
 
     fun start(set: CommandSet, sequence: CommandSequence) = work {
