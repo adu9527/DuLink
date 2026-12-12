@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dulink.app.DuLinkApplication
 import com.dulink.core.data.InputPreferences
@@ -173,7 +172,7 @@ fun SppTerminalScreen(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     endpoint.displayName ?: endpoint.address,
-                    style = DlType.RowTitle.copy(fontSize = 14.sp),
+                    style = DlType.Body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -481,7 +480,7 @@ fun SppTerminalScreen(
                     Text(
                         eventText(event),
                         fontFamily = FontFamily.Monospace,
-                        style = DlType.MonoSmall.copy(lineHeight = 18.sp),
+                        style = DlType.MonoSmall,
                     )
                 }
             },
@@ -516,7 +515,7 @@ private fun MessageBubble(event: DebugEvent, textPreview: Boolean, onClick: () -
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     meta,
-                    style = DlType.Micro.copy(color = metaColor, fontSize = 11.sp),
+                    style = DlType.Micro.copy(color = metaColor),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
@@ -533,7 +532,7 @@ private fun MessageBubble(event: DebugEvent, textPreview: Boolean, onClick: () -
                     .clickable(role = Role.Button, onClick = onClick)
                     .padding(horizontal = 11.dp, vertical = 8.dp),
                 fontFamily = FontFamily.Monospace,
-                style = DlType.MonoSmall.copy(color = if (error) DlColor.Error else DlColor.TextPrimary, lineHeight = 17.sp),
+                style = DlType.MonoSmall.copy(color = if (error) DlColor.Error else DlColor.TextPrimary),
                 maxLines = 8,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -553,7 +552,7 @@ private fun ToolPill(icon: ImageVector, label: String, enabled: Boolean, modifie
     ) {
         Icon(icon, null, Modifier.size(14.dp), tint = foreground)
         Spacer(Modifier.width(5.dp))
-        Text(label, style = DlType.Meta.copy(color = foreground, fontSize = 12.sp), maxLines = 1)
+        Text(label, style = DlType.Meta.copy(color = foreground), maxLines = 1)
     }
 }
 

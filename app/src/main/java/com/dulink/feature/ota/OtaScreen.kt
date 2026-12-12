@@ -16,7 +16,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dulink.app.DuLinkApplication
 import com.dulink.core.model.LinkState
@@ -53,7 +52,7 @@ fun OtaVendorScreen(onBack: () -> Unit, onBes: () -> Unit) {
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("BES 恒玄", style = DlType.RowTitle.copy(fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+                        Text("BES 恒玄", style = DlType.CardTitle)
                         Spacer(Modifier.height(3.dp))
                         Text("SPP / BLE 双通道 · 本地固件升级", style = DlType.Meta)
                     }
@@ -152,7 +151,7 @@ private fun OtaChannelCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         title,
-                        style = DlType.RowTitle.copy(fontSize = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                        style = DlType.DeviceName,
                     )
                     Spacer(Modifier.width(8.dp))
                     DlStatusChip(label, tone = tone)

@@ -12,8 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -27,11 +25,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.dulink.R
@@ -76,9 +72,9 @@ fun HomeScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            if (connected) BluetoothGlyph else Icons.Default.Add,
+                            if (connected) BluetoothGlyph else AddGlyph,
                             stringResource(if (connected) R.string.connected else R.string.select_device),
-                            tint = if (connected) DlColor.Accent else DlColor.AccentWeak,
+                            tint = DlColor.Accent,
                             modifier = Modifier.size(if (connected) 46.dp else 44.dp),
                         )
                     }
@@ -207,7 +203,7 @@ private fun HomeStatus(title: String, status: String, connected: Boolean, modifi
         Spacer(Modifier.width(7.dp))
         Text(
             title,
-            style = DlType.Pill.copy(color = labelColor, fontWeight = FontWeight.Medium, fontSize = 14.sp),
+            style = DlType.Pill.copy(color = labelColor),
             maxLines = 1,
         )
     }

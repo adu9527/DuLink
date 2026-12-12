@@ -182,7 +182,7 @@ fun DlRow(
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                style = if (monoTitle) DlType.Mono.copy(color = if (danger) DlColor.Error else DlColor.TextPrimary, fontSize = 13.sp)
+                style = if (monoTitle) DlType.MonoTitle.copy(color = if (danger) DlColor.Error else DlColor.TextPrimary)
                 else DlType.RowTitle.copy(color = if (danger) DlColor.Error else DlColor.TextPrimary),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -219,7 +219,7 @@ fun DlStatusChip(label: String, modifier: Modifier = Modifier, tone: DlTone = Dl
         }
         Text(
             label,
-            style = DlType.Micro.copy(color = toneForeground(tone), fontSize = 11.sp, letterSpacing = 0.1.sp),
+            style = DlType.Micro.copy(color = toneForeground(tone)),
             maxLines = 1,
         )
     }
@@ -238,7 +238,6 @@ fun DlTag(text: String, modifier: Modifier = Modifier, tone: DlTone = DlTone.Neu
             .padding(horizontal = if (filled) 7.dp else 6.dp, vertical = 2.dp),
         style = DlType.Micro.copy(
             color = if (filled) DlColor.Card else toneForeground(tone),
-            fontSize = 11.sp,
             letterSpacing = 0.15.sp,
             fontWeight = if (filled) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
         ),
@@ -412,7 +411,6 @@ fun DlSegmented(
                         color = if (enabled) fg else DlColor.TextDisabled,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                         fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
-                        fontSize = 12.sp,
                     ),
                     maxLines = 1,
                 )
@@ -493,7 +491,7 @@ fun DlCodeBlock(text: String, modifier: Modifier = Modifier, maxLines: Int = Int
         Text(
             text,
             modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(DlColor.CardMuted).padding(10.dp),
-            style = DlType.MonoSmall.copy(lineHeight = 17.sp),
+            style = DlType.MonoSmall,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
         )
@@ -659,7 +657,7 @@ fun DlNotice(text: String, modifier: Modifier = Modifier, tone: DlTone = DlTone.
     ) {
         Icon(if (tone == DlTone.Danger) AlertGlyph else InfoGlyph, null, Modifier.padding(top = 1.dp).size(15.dp), tint = toneForeground(tone))
         Spacer(Modifier.width(8.dp))
-        Text(text, style = DlType.Meta.copy(color = if (tone == DlTone.Neutral) DlColor.TextSecondary else toneForeground(tone), lineHeight = 18.sp))
+        Text(text, style = DlType.Meta.copy(color = if (tone == DlTone.Neutral) DlColor.TextSecondary else toneForeground(tone)))
     }
 }
 

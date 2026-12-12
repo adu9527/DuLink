@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dulink.app.DuLinkApplication
 import com.dulink.core.commands.Command
@@ -420,7 +419,7 @@ private fun TestChannelBar(
                     is LinkState.Failed -> "连接失败"
                     else -> "$scopeLabel 通道"
                 },
-                style = DlType.RowTitle.copy(fontSize = 14.sp),
+                style = DlType.Body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -450,9 +449,8 @@ private fun CommandKey(label: String, enabled: Boolean, active: Boolean = false,
     ) {
         Text(
             label,
-            style = DlType.RowTitle.copy(
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
+            style = DlType.Body.copy(
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                 color = when {
                     active -> DlColor.Accent
                     enabled -> DlColor.TextPrimary
@@ -519,7 +517,7 @@ private fun TestChatRow(event: DebugEvent, set: CommandSet) {
         Column(Modifier.weight(1f)) {
             Text(
                 event.bytes?.hex()?.ifEmpty { event.message } ?: event.message,
-                style = DlType.MonoSmall.copy(color = if (event.kind == "ERROR") DlColor.Error else DlColor.TextPrimary, lineHeight = 15.sp),
+                style = DlType.MonoSmall.copy(color = if (event.kind == "ERROR") DlColor.Error else DlColor.TextPrimary),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

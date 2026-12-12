@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -760,7 +759,7 @@ private fun OtaRunBody(
                             strokeWidth = 5.dp,
                             trackColor = DlColor.Divider,
                         )
-                        Text(percent, style = DlType.Meta.copy(color = DlColor.Accent, fontWeight = FontWeight.SemiBold), maxLines = 1)
+                        Text(percent, style = DlType.RowTitle.copy(color = DlColor.Accent, fontWeight = FontWeight.SemiBold), maxLines = 1)
                     }
                 }
                 Spacer(Modifier.width(14.dp))
@@ -772,7 +771,7 @@ private fun OtaRunBody(
                                 failed -> "升级未完成"
                                 else -> "正在升级"
                             },
-                            style = DlType.RowTitle.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
+                            style = DlType.DialogTitle,
                         )
                     }
                     Spacer(Modifier.height(3.dp))
@@ -858,7 +857,7 @@ private fun OtaStat(label: String, value: String, modifier: Modifier = Modifier)
         Spacer(Modifier.height(3.dp))
         Text(
             value,
-            style = DlType.RowTitle.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+            style = DlType.RowTitle.copy(fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -888,7 +887,7 @@ private fun OtaContextLine(
         ) { Icon(icon, null, Modifier.size(17.dp), tint = DlColor.TextSecondary) }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = DlType.RowTitle.copy(fontSize = 14.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = DlType.Body.copy(fontWeight = FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
             Text(subtitle, style = DlType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -1010,7 +1009,7 @@ private fun OtaBinSheet(files: List<File>, directory: String, onDismiss: () -> U
         }
         Spacer(Modifier.height(10.dp))
         Text("目录", style = DlType.Caption)
-        Text(directory, style = DlType.MonoMicro.copy(lineHeight = 15.sp))
+        Text(directory, style = DlType.MonoMicro)
         Spacer(Modifier.height(14.dp))
         DlButton("关闭", onDismiss, Modifier.fillMaxWidth())
     }
@@ -1031,9 +1030,9 @@ private fun OtaHelpSheet(onDismiss: () -> Unit) {
 @Composable
 private fun OtaHelpItem(title: String, body: String) {
     Column(Modifier.padding(bottom = 12.dp)) {
-        Text(title, style = DlType.RowTitle.copy(fontSize = 14.sp))
+        Text(title, style = DlType.Body.copy(fontWeight = FontWeight.Medium))
         Spacer(Modifier.height(3.dp))
-        Text(body, style = DlType.BodySecondary.copy(fontSize = 13.sp))
+        Text(body, style = DlType.BodySecondary)
     }
 }
 

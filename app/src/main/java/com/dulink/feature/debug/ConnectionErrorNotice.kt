@@ -16,7 +16,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dulink.designsystem.*
 
 /** UI 概要与底层错误分层，原文仍可查看、选择与复制。 */
@@ -56,7 +55,7 @@ internal fun ConnectionErrorNotice(message: String, modifier: Modifier = Modifie
                 SelectionContainer {
                     Text(
                         message,
-                        style = DlType.MonoSmall.copy(lineHeight = 17.sp),
+                        style = DlType.MonoSmall,
                         fontFamily = FontFamily.Monospace,
                     )
                 }

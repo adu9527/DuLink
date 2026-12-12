@@ -17,7 +17,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dulink.core.model.*
 import com.dulink.designsystem.*
@@ -51,7 +50,7 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
                     Column(Modifier.weight(1f)) {
                         Text(
                             endpoint?.displayName ?: "名称未获取",
-                            style = DlType.DeviceName.copy(fontSize = 19.sp, lineHeight = 26.sp),
+                            style = DlType.DeviceName,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )

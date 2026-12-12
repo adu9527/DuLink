@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dulink.app.DuLinkApplication
 import com.dulink.core.data.InputPreferences
@@ -98,7 +97,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                     Column(Modifier.weight(1f)) {
                         Text(
                             ready.endpoint.displayName ?: "名称未获取",
-                            style = DlType.RowTitle.copy(fontSize = 16.sp),
+                            style = DlType.CardTitle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -141,7 +140,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                                 )
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(compactUuid(service.uuid), style = DlType.Mono.copy(fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+                                        Text(compactUuid(service.uuid), style = DlType.MonoTitle)
                                         if (isStandardUuid(service.uuid)) {
                                             Spacer(Modifier.width(6.dp))
                                             DlTag("标准", tone = DlTone.Neutral)
@@ -174,7 +173,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text("特征值", style = DlType.Caption)
                                                 Spacer(Modifier.width(6.dp))
-                                                Text(compactUuid(path.characteristic), style = DlType.Mono.copy(fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+                                                Text(compactUuid(path.characteristic), style = DlType.MonoTitle)
                                             }
                                             Text("实例 ${path.instance}", style = DlType.MonoMicro)
                                             Spacer(Modifier.height(4.dp))
@@ -267,7 +266,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                         Text("当前 MTU", style = DlType.RowTitle)
                         Text("由系统与外设协商", style = DlType.Caption)
                     }
-                    Text("${gatt.mtu}", style = DlType.Mono.copy(fontSize = 15.sp))
+                    Text("${gatt.mtu}", style = DlType.RowTitle.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"))
                 }
                 DlButton("请求 MTU 247", onClick = { model.operate(null, "mtu") }, enabled = !busy && !running, modifier = Modifier.fillMaxWidth(), style = DlButtonStyle.Tonal)
                 DlDivider()
@@ -417,7 +416,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                     Text(
                         eventText(event),
                         fontFamily = FontFamily.Monospace,
-                        style = DlType.MonoSmall.copy(lineHeight = 18.sp),
+                        style = DlType.MonoSmall,
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                     )
                 }
@@ -444,7 +443,7 @@ private fun LogRow(event: DebugEvent, onClick: () -> Unit) {
             Text(
                 event.bytes?.let { it.take(64).toByteArray().hex() + if (it.size > 64) " …" else "" } ?: event.message,
                 fontFamily = FontFamily.Monospace,
-                style = DlType.MonoSmall.copy(color = DlColor.TextPrimary, lineHeight = 16.sp),
+                style = DlType.MonoSmall.copy(color = DlColor.TextPrimary),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )

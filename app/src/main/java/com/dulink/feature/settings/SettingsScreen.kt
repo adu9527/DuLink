@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dulink.BuildConfig
@@ -133,7 +132,7 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
                     SelectionContainer {
                         Text(
                             AppStorage.displayPath(context),
-                            style = DlType.MonoMicro.copy(lineHeight = 15.sp),
+                            style = DlType.MonoMicro,
                             modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
                         )
                     }

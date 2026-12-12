@@ -19,11 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextAlign
@@ -33,16 +28,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dulink.core.model.*
-import com.dulink.designsystem.DlTopBar
-import com.dulink.designsystem.DlDimen
-import com.dulink.designsystem.DlColor
+import com.dulink.designsystem.*
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -174,7 +165,7 @@ fun WorkbenchScreen(model: DebugViewModel, type: TransportType, onBack: () -> Un
         ScreenHeader(if (ble) "BLE · GATT 调试" else "SPP · 字节终端", onBack)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(DlDimen.PagePadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text(endpoint?.displayName ?: endpoint?.address ?: "尚未选择${if (ble) " BLE" else " SPP"}目标", style = MaterialTheme.typography.titleMedium)
+                Text(endpoint?.displayName ?: endpoint?.address ?: "尚未选择${if (ble) " BLE" else " SPP"}目标", style = DlType.RowTitle)
                 endpoint?.let { Mono(it.address) }
                 Text(link.label())
                 if (link is LinkState.Ready || link is LinkState.Connecting || link is LinkState.Discovering) {
@@ -186,7 +177,7 @@ fun WorkbenchScreen(model: DebugViewModel, type: TransportType, onBack: () -> Un
             }
             if (ble && link is LinkState.Ready) {
                 item {
-                    Text("GATT 服务 · MTU ${gatt.mtu}", style = MaterialTheme.typography.titleMedium)
+                    Text("GATT 服务 · MTU ${gatt.mtu}", style = DlType.RowTitle)
                     TextButton(onClick = { model.operate(null, "mtu") }, enabled = !busy) { Text("请求 MTU 247") }
                 }
                 gatt.services.forEach { service ->
@@ -244,7 +235,7 @@ fun WorkbenchScreen(model: DebugViewModel, type: TransportType, onBack: () -> Un
                 }
             }
             item {
-                Text("调试日志 · 当前留存窗口", style = MaterialTheme.typography.titleMedium)
+                Text("调试日志 · 当前留存窗口", style = DlType.RowTitle)
                 Text("最多 2000 条，已覆盖 ${displayed.overwritten} 条；${if (paused) "显示已暂停，接收继续" else "接收/显示中"}")
                 Row {
                     TextButton(onClick = { if (!paused) frozen = logs; paused = !paused }) { Text(if (paused) "继续显示" else "暂停显示") }
@@ -295,19 +286,19 @@ private fun SppConnectionEntry(
         ) {
             Surface(color = DlColor.AccentSubtle, shape = RoundedCornerShape(24.dp)) {
                 Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Filled.Send, null, Modifier.size(32.dp), tint = DlColor.Accent)
+                    Icon(SendGlyph, null, Modifier.size(32.dp), tint = DlColor.Accent)
                 }
             }
             Spacer(Modifier.height(24.dp))
-            Text(if (connecting) "正在建立串口连接" else if (link is LinkState.Failed) "连接未成功" else "连接串口设备", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            Text(if (connecting) "正在建立串口连接" else if (link is LinkState.Failed) "连接未成功" else "连接串口设备", style = DlType.DialogTitle, textAlign = TextAlign.Center)
             Spacer(Modifier.height(10.dp))
-            Text("连接后可收发数据。", style = MaterialTheme.typography.bodyMedium, color = DlColor.WorkbenchSecondary, textAlign = TextAlign.Center)
+            Text("连接后可收发数据。", style = DlType.BodySecondary, textAlign = TextAlign.Center)
             Spacer(Modifier.height(28.dp))
             if (endpoint != null) {
                 Surface(color = DlColor.Card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(endpoint.displayName ?: "未知经典蓝牙设备", style = MaterialTheme.typography.titleMedium)
-                        Text(endpoint.address, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = DlColor.WorkbenchSecondary)
+                        Text(endpoint.displayName ?: "未知经典蓝牙设备", style = DlType.RowTitle)
+                        Text(endpoint.address, style = DlType.MonoSmall)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -326,11 +317,11 @@ private fun SppConnectionEntry(
                 TextButton(onClick = onSelect) { Text("更换设备") }
                 TextButton(onClick = { configuration = !configuration }) {
                     Text("连接配置", color = DlColor.WorkbenchSecondary)
-                    Icon(if (configuration) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = DlColor.WorkbenchSecondary)
+                    Icon(if (configuration) ChevronUpGlyph else ChevronDownGlyph, null, tint = DlColor.WorkbenchSecondary)
                 }
                 if (configuration) {
-                    OutlinedTextField(uuid, onUuid, label = { Text("RFCOMM 服务 UUID") }, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                    Text("默认标准串口 UUID，可修改。", style = MaterialTheme.typography.bodySmall, color = DlColor.WorkbenchSecondary, modifier = Modifier.padding(top = 8.dp))
+                    OutlinedTextField(uuid, onUuid, label = { Text("RFCOMM 服务 UUID") }, modifier = Modifier.fillMaxWidth(), textStyle = DlType.MonoSmall)
+                    Text("默认标准串口 UUID，可修改。", style = DlType.Caption, modifier = Modifier.padding(top = 8.dp))
                 }
             }
             TextButton(onClick = onCommands) { Text("管理指令集 / 序列") }
@@ -339,7 +330,7 @@ private fun SppConnectionEntry(
 }
 
 private fun propertyLabels(properties: Int): String = listOf(1 to "Broadcast", 2 to "Read", 4 to "WriteNoResponse", 8 to "Write", 16 to "Notify", 32 to "Indicate", 64 to "SignedWrite", 128 to "Extended").filter { properties and it.first != 0 }.joinToString(" · ") { it.second }
-@Composable private fun Mono(value: String) { Text(value, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
+@Composable private fun Mono(value: String) { Text(value, style = DlType.Mono) }
 private fun time(millis: Long) = SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(Date(millis))
 internal fun eventText(event: DebugEvent): String = buildString {
     append("${time(event.wallTimeMs)} #${event.sequence} ${event.kind}\n${event.transport} ${event.target} 会话=${event.session} 单调时间=${event.elapsedMs}ms\n")

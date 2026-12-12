@@ -18,42 +18,41 @@ import androidx.compose.ui.unit.sp
 /**
  * DuLink 视觉 Token。
  *
- * 首页沿用冻结稿的色值与尺寸；工作页在同一套 Token 上取更紧凑、更工具化的
- * 层级：页面底色、白色卡片、单一宝蓝强调色、发丝分隔线，数据统一等宽。
- * 所有颜色必须有明暗两套值，业务页面不得写死 Color(0xFF...)。
+ * 首页与工作页共享同一套 Token：冷灰页面底、白色卡片、澄蓝强调色、
+ * 发丝分隔线，数据统一等宽。所有颜色必须有明暗两套值，业务页面不得写死 Color(0xFF...)。
  */
 private class DlPalette {
-    val Page = Color(0xFFF4F4F7)
+    val Page = Color(0xFFF5F7FB)
     val Card = Color.White
-    val CardMuted = Color(0xFFECEEF4)
-    val CardBorder = Color(0xFFE6E6EC)
-    /** 空闲态槽位描边：比 CardBorder 深一档，白卡上仍读得出边界，又不至于变成实心块。 */
-    val StrokeIdle = Color(0xFFD4D4DC)
-    val Inset = Color(0xFFF2F2F5)
-    val AccentSubtle = Color(0xFFDCE3FB)
-    val AccentFill = Color(0xFF3A57D6)
+    val CardMuted = Color(0xFFEDF1F7)
+    val CardBorder = Color(0xFFE3E8F0)
+    /** 空闲态保留清晰轮廓，但不使用厚重实色块。 */
+    val StrokeIdle = Color(0xFFCBD3DF)
+    val Inset = Color(0xFFF1F4F9)
+    val AccentSubtle = Color(0xFFEAF0FF)
+    val AccentFill = Color(0xFF3867E8)
     val OnAccentFill = Color(0xFFFFFFFF)
-    val SuccessSubtle = Color(0xFFEDF7F2)
+    val SuccessSubtle = Color(0xFFE9F7F1)
     val WarningSubtle = Color(0xFFFFF6E5)
     val ErrorSubtle = Color(0xFFFFF1F0)
-    val TextPrimary = Color(0xFF141418)
-    val TextSecondary = Color(0xFF5F626D)
-    val TextTertiary = Color(0xFF74767E)
-    val TextDisabled = Color(0xFFA6A8B0)
-    val Divider = Color(0xFFE0E0E6)
-    val Accent = Color(0xFF3A57D6)
-    val AccentWeak = Color(0xFFA8B5EF)
-    val Connected = Color(0xFF1D9E75)
+    val TextPrimary = Color(0xFF171A21)
+    val TextSecondary = Color(0xFF68707D)
+    val TextTertiary = Color(0xFF7A8492)
+    val TextDisabled = Color(0xFFA6ADB8)
+    val Divider = Color(0xFFE3E8F0)
+    val Accent = Color(0xFF3867E8)
+    val AccentWeak = Color(0xFF93A9F2)
+    val Connected = Color(0xFF14866D)
     val Warning = Color(0xFF935000)
-    val DotIdle = Color(0xFF9B9BA4)
+    val DotIdle = Color(0xFF98A2B0)
     val ShadowCard = Color(0x1A141423)
     val ShadowFeature = Color(0x12141423)
-    val ShadowPrimary = Color(0x383A57D6)
-    val WorkbenchSecondary = Color(0xFF5F626D)
-    val WorkbenchInset = Color(0xFFF7F8FA)
+    val ShadowPrimary = Color(0x383867E8)
+    val WorkbenchSecondary = Color(0xFF68707D)
+    val WorkbenchInset = Color(0xFFF7F9FC)
     val WriteForeground = Color(0xFF935000)
     val WriteSubtle = Color(0xFFFFF2DF)
-    val SignalStrong = Color(0xFF187653)
+    val SignalStrong = Color(0xFF14866D)
     val SignalWeak = Color(0xFFB42318)
     val Error = Color(0xFFB42318)
     val Scrim = Color(0x66000000)
@@ -61,41 +60,41 @@ private class DlPalette {
     val SnackBarText = Color(0xFFF5F6F8)
 }
 
-/** 深色值沿用设计指南 v1.5 已确认的工作页色板，并补齐层级与对比度。 */
+/** 深色模式保持与浅色相同的语义层级，并单独校准对比度。 */
 private class DlDarkPalette {
-    // 中性深灰而非蓝黑：蓝调底在夜间会显得阴冷，中性灰更接近 iOS / macOS 的深色观感。
-    val Page = Color(0xFF101114)
-    val Card = Color(0xFF1F2126)
-    val CardMuted = Color(0xFF26282E)
-    val CardBorder = Color(0xFF33363C)
-    val StrokeIdle = Color(0xFF3E4149)
-    val Inset = Color(0xFF2A2C32)
-    val AccentSubtle = Color(0xFF31406A)
+    // 中性石墨灰承托品牌蓝，避免夜间使用过饱和底色。
+    val Page = Color(0xFF0F1218)
+    val Card = Color(0xFF181C24)
+    val CardMuted = Color(0xFF202631)
+    val CardBorder = Color(0xFF2C3441)
+    val StrokeIdle = Color(0xFF3A4452)
+    val Inset = Color(0xFF222832)
+    val AccentSubtle = Color(0xFF24365F)
     val AccentFill = Color(0xFF4C60CC)
-    val OnAccentFill = Color(0xFFEDF0FF)
+    val OnAccentFill = Color(0xFFF5F7FF)
     val SuccessSubtle = Color(0xFF14332B)
     val WarningSubtle = Color(0xFF362A16)
     val ErrorSubtle = Color(0xFF3C2220)
-    val TextPrimary = Color(0xFFE8EAEF)
-    val TextSecondary = Color(0xFFA9ADB8)
-    val TextTertiary = Color(0xFF7B7F8A)
-    val TextDisabled = Color(0xFF6A6E79)
-    val Divider = Color(0xFF2E3036)
-    val Accent = Color(0xFF8FA0F2)
-    val AccentWeak = Color(0xFFA8B5EF)
-    val Connected = Color(0xFF6BD5AA)
+    val TextPrimary = Color(0xFFEDF1F7)
+    val TextSecondary = Color(0xFFAAB3C1)
+    val TextTertiary = Color(0xFF8791A1)
+    val TextDisabled = Color(0xFF626C7A)
+    val Divider = Color(0xFF2C3441)
+    val Accent = Color(0xFF9AAEFF)
+    val AccentWeak = Color(0xFF7389D8)
+    val Connected = Color(0xFF67D3AA)
     val Warning = Color(0xFFF3C17B)
-    val DotIdle = Color(0xFF9099A7)
-    val WorkbenchSecondary = Color(0xFFAFB6C2)
-    val WorkbenchInset = Color(0xFF25272C)
+    val DotIdle = Color(0xFF8791A1)
+    val WorkbenchSecondary = Color(0xFFAAB3C1)
+    val WorkbenchInset = Color(0xFF1C222B)
     val WriteForeground = Color(0xFFF3C17B)
     val WriteSubtle = Color(0xFF44321D)
-    val SignalStrong = Color(0xFF6BD5AA)
+    val SignalStrong = Color(0xFF67D3AA)
     val SignalWeak = Color(0xFFFFB4AB)
     val Error = Color(0xFFFFB4AB)
     val Scrim = Color(0x99000000)
-    val SnackBarBg = Color(0xFF33363C)
-    val SnackBarText = Color(0xFFE5E7EB)
+    val SnackBarBg = Color(0xFF2C3441)
+    val SnackBarText = Color(0xFFEDF1F7)
 }
 
 private val LocalDarkTheme = staticCompositionLocalOf { false }
@@ -195,49 +194,50 @@ object DlDimen {
 }
 
 /**
- * 排版层级：页面 22 / 顶栏 17 / 行标题 15 / 正文 14 / 辅助 12，
- * 通过字重与颜色区分层级，不再用超大字号制造对比。数据一律等宽。
+ * 排版层级：页面 22 / 顶栏 17 / 行标题 15 / 正文 14 / 辅助 12。
+ * 行高按中文阅读重新校准，数据一律等宽并启用表格数字。
  */
 object DlType {
-    // 首页冻结样式
-    val DeviceName @Composable get() = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.3).sp, color = DlColor.TextPrimary)
-    val PrimaryLabel @Composable get() = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = DlColor.OnAccentFill)
-    val Pill @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = DlColor.TextPrimary)
+    // 首页：设备名突出但不拥挤，操作标签与辅助信息明确分层。
+    val DeviceName @Composable get() = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp, color = DlColor.TextPrimary)
+    val PrimaryLabel @Composable get() = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp, color = DlColor.OnAccentFill)
+    val Pill @Composable get() = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = DlColor.TextPrimary)
     val CardTitle @Composable get() = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, color = DlColor.TextPrimary)
-    val CardCaption @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = DlColor.WorkbenchSecondary)
-    val SectionLabel @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = DlColor.WorkbenchSecondary)
-    val NavLabel = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
+    val CardCaption @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, color = DlColor.WorkbenchSecondary)
+    val SectionLabel @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp, color = DlColor.WorkbenchSecondary)
+    val NavLabel = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
 
-    // 工作页样式
-    val PageTitle @Composable get() = TextStyle(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp, color = DlColor.TextPrimary)
-    val TopBarTitle @Composable get() = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.1).sp, color = DlColor.TextPrimary)
-    val DialogTitle @Composable get() = TextStyle(fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, color = DlColor.TextPrimary)
-    val RowTitle @Composable get() = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = DlColor.TextPrimary)
-    val RowMeta @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, color = DlColor.TextSecondary)
-    val Body @Composable get() = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = DlColor.TextPrimary)
-    val BodySecondary @Composable get() = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = DlColor.TextSecondary)
-    val Meta @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, color = DlColor.TextSecondary)
-    val Caption @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, color = DlColor.TextTertiary)
-    val Micro @Composable get() = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, color = DlColor.TextTertiary)
-    val Button @Composable get() = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium, color = DlColor.TextPrimary)
-    val Mono @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace, color = DlColor.TextPrimary)
-    val MonoSmall @Composable get() = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace, color = DlColor.TextSecondary)
-    val MonoMicro @Composable get() = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace, color = DlColor.TextTertiary)
+    // 工作页：中文采用充足行高，标识符与数字使用等宽及表格数字。
+    val PageTitle @Composable get() = TextStyle(fontSize = 22.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp, color = DlColor.TextPrimary)
+    val TopBarTitle @Composable get() = TextStyle(fontSize = 17.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium, color = DlColor.TextPrimary)
+    val DialogTitle @Composable get() = TextStyle(fontSize = 18.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, color = DlColor.TextPrimary)
+    val RowTitle @Composable get() = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = DlColor.TextPrimary)
+    val RowMeta @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, color = DlColor.TextSecondary)
+    val Body @Composable get() = TextStyle(fontSize = 14.sp, lineHeight = 22.sp, color = DlColor.TextPrimary)
+    val BodySecondary @Composable get() = TextStyle(fontSize = 14.sp, lineHeight = 22.sp, color = DlColor.TextSecondary)
+    val Meta @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, color = DlColor.TextSecondary)
+    val Caption @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, color = DlColor.TextTertiary)
+    val Micro @Composable get() = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp, color = DlColor.TextTertiary)
+    val Button @Composable get() = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = DlColor.TextPrimary)
+    val Mono @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum", color = DlColor.TextPrimary)
+    val MonoTitle @Composable get() = TextStyle(fontSize = 13.sp, lineHeight = 20.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum", color = DlColor.TextPrimary)
+    val MonoSmall @Composable get() = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum", color = DlColor.TextSecondary)
+    val MonoMicro @Composable get() = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum", color = DlColor.TextTertiary)
 }
 
 private fun Typography.refined(): Typography = copy(
-    headlineLarge = TextStyle(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold),
-    headlineMedium = TextStyle(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    headlineSmall = TextStyle(fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold),
-    titleLarge = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium),
-    titleMedium = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium),
-    titleSmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
-    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium),
+    headlineLarge = TextStyle(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+    headlineMedium = TextStyle(fontSize = 22.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp),
+    headlineSmall = TextStyle(fontSize = 18.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = TextStyle(fontSize = 17.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium),
+    titleMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
+    titleSmall = TextStyle(fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 23.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 22.sp),
+    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
 )
 
 @Composable
