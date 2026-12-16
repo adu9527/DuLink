@@ -17,8 +17,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,10 +30,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -75,6 +83,8 @@ private data class BesOtaWork(val channel: String) : NavKey
 @Serializable
 private data class OtaDevice(val classic: Boolean, val uuid: String? = null) : NavKey
 
+private enum class RootTab(val label: String) { Home("主页"), Commands("产测序列"), Settings("设置") }
+
 @Composable
 fun DuLinkApp(repository: ConnectionRepository) {
     val context = LocalContext.current
@@ -85,10 +95,21 @@ fun DuLinkApp(repository: ConnectionRepository) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { repository.refreshEnvironment() }
     val connection by homeViewModel.connection.collectAsStateWithLifecycle()
     val backStack = rememberNavBackStack(Root)
-    var settingsSelected by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(backStack.lastOrNull(), settingsSelected) {
-        val page = if (settingsSelected && backStack.lastOrNull() == Root) "设置" else (backStack.lastOrNull()?.toString() ?: "主页")
+    var rootTab by rememberSaveable { mutableStateOf(RootTab.Home) }
+    LaunchedEffect(backStack.lastOrNull(), rootTab) {
+        val page = when {
+            backStack.lastOrNull() != Root -> backStack.lastOrNull()?.toString() ?: "主页"
+            else -> rootTab.label
+        }
         application.systemLogger.pageOpened(page)
+    }
+    val openTestRun: (String) -> Unit = { setId ->
+        val type = when {
+            connection.spp is com.dulink.core.model.LinkState.Ready -> TransportType.CLASSIC_SPP
+            connection.ble is com.dulink.core.model.LinkState.Ready -> TransportType.BLE
+            else -> TransportType.CLASSIC_SPP
+        }
+        backStack.add(TestRun(setId, type.name))
     }
     var deviceNameVisible by rememberSaveable { mutableStateOf(false) }
     var connectionActionsVisible by rememberSaveable { mutableStateOf(false) }
@@ -109,7 +130,7 @@ fun DuLinkApp(repository: ConnectionRepository) {
         }
     }
     val openScan = { backStack.add(Scan(classic = true)); Unit }
-    BackHandler(backStack.lastOrNull() == Root && settingsSelected) { settingsSelected = false }
+    BackHandler(backStack.lastOrNull() == Root && rootTab != RootTab.Home) { rootTab = RootTab.Home }
 
     CompositionLocalProvider(LocalInteractionAudit provides { control, action -> application.systemLogger.interaction(control, action) }) {
     Surface(Modifier.fillMaxSize(), color = DlColor.Page) {
@@ -125,33 +146,43 @@ fun DuLinkApp(repository: ConnectionRepository) {
                     onBack = { application.systemLogger.interaction("系统返回"); if (backStack.size > 1) backStack.removeLastOrNull() },
                     entryProvider = entryProvider {
                         entry<Root> {
-                            Column(Modifier.fillMaxSize().background(DlColor.Page)) {
-                            Box(Modifier.weight(1f)) {
-                            if (settingsSelected) {
-                                 SettingsScreen(application.preferences, application.systemLogger) { backStack.add(Commands()) }
-                            } else {
-                                HomeScreen(
-                                    connection = connection,
-                                    onScan = openScan,
-                                    onConnect = {
-                                        connection.homeEndpoint?.let { endpoint ->
-                                            backStack.add(DeviceDetail(endpoint.address, endpoint.displayName, endpoint.type == TransportType.BLE))
-                                        }
-                                    },
-                                    onConnectionActions = { connectionActionsVisible = true },
-                                    onDeviceName = { deviceNameVisible = true },
-                                    onFeature = { feature ->
-                                        application.systemLogger.interaction("主页 · $feature")
-                                        when (feature) {
-                                            HomeFeature.Ota -> backStack.add(Ota)
-                                            HomeFeature.Ble -> backStack.add(Ble)
-                                            HomeFeature.Spp -> backStack.add(Spp)
-                                        }
-                                    },
-                                )
-                            }
-                            }
-                             BottomBar(settingsSelected) { application.systemLogger.interaction(if (it) "底栏 · 设置" else "底栏 · 主页"); settingsSelected = it }
+                            Box(Modifier.fillMaxSize().background(DlColor.Page)) {
+                                when (rootTab) {
+                                    RootTab.Home -> HomeScreen(
+                                        connection = connection,
+                                        onScan = openScan,
+                                        onConnect = {
+                                            connection.homeEndpoint?.let { endpoint ->
+                                                backStack.add(DeviceDetail(endpoint.address, endpoint.displayName, endpoint.type == TransportType.BLE))
+                                            }
+                                        },
+                                        onConnectionActions = { connectionActionsVisible = true },
+                                        onDeviceName = { deviceNameVisible = true },
+                                        onFeature = { feature ->
+                                            application.systemLogger.interaction("主页 · $feature")
+                                            when (feature) {
+                                                HomeFeature.Ota -> backStack.add(Ota)
+                                                HomeFeature.Ble -> backStack.add(Ble)
+                                                HomeFeature.Spp -> backStack.add(Spp)
+                                            }
+                                        },
+                                    )
+                                    RootTab.Commands -> CommandsScreen(
+                                        commandsViewModel,
+                                        null,
+                                        {},
+                                        rootTab = true,
+                                        onTest = openTestRun,
+                                    )
+                                    RootTab.Settings -> SettingsScreen(
+                                        application.preferences,
+                                        application.systemLogger,
+                                    ) { backStack.add(Commands()) }
+                                }
+                                BottomBar(rootTab, Modifier.align(Alignment.BottomCenter)) { tab ->
+                                    application.systemLogger.interaction("底栏 · ${tab.label}")
+                                    rootTab = tab
+                                }
                             }
                         }
                         entry<Ota> { OtaVendorScreen({ backStack.removeLastOrNull() }, { backStack.add(BesOta) }) }
@@ -226,14 +257,7 @@ fun DuLinkApp(repository: ConnectionRepository) {
                                 commandsViewModel,
                                 when (key.source) { "BLE" -> TransportType.BLE; "SPP" -> TransportType.CLASSIC_SPP; else -> null },
                                 { backStack.removeLastOrNull() },
-                                onTest = { setId ->
-                                    val type = when {
-                                        connection.spp is com.dulink.core.model.LinkState.Ready -> TransportType.CLASSIC_SPP
-                                        connection.ble is com.dulink.core.model.LinkState.Ready -> TransportType.BLE
-                                        else -> TransportType.CLASSIC_SPP
-                                    }
-                                    backStack.add(TestRun(setId, type.name))
-                                },
+                                onTest = openTestRun,
                             )
                         }
                         entry<TestHub> { key ->
@@ -421,22 +445,43 @@ private fun DialogAction(
 }
 
 @Composable
-private fun BottomBar(settingsSelected: Boolean, onSelect: (Boolean) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(DlColor.Card)) {
-        HorizontalDivider(thickness = .5.dp, color = DlColor.Divider)
-        Row(Modifier.fillMaxWidth().height(DlDimen.NavHeight)) {
-            listOf(false, true).forEach { settings ->
-                val selected = settingsSelected == settings
-                val color by animateColorAsState(if (selected) DlColor.Accent else DlColor.TextTertiary, tween(160), label = "navColor")
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { onSelect(settings) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(if (settings) SettingsGlyph else HomeGlyph, null, tint = color, modifier = Modifier.size(21.dp))
-                    Spacer(Modifier.height(4.dp))
-                    Text(stringResource(if (settings) R.string.settings else R.string.home), style = DlType.NavLabel.copy(color = color))
-                }
+private fun BottomBar(selected: RootTab, modifier: Modifier = Modifier, onSelect: (RootTab) -> Unit) {
+    val shape = RoundedCornerShape(33.dp)
+    Row(
+        modifier.padding(bottom = 10.dp).width(350.dp).height(66.dp)
+            .shadow(14.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = .20f), spotColor = Color.Black.copy(alpha = .20f))
+            .clip(shape)
+            .background(DlColor.TabBarBg)
+            .border(0.5.dp, DlColor.TabBarBorder, shape)
+            .padding(5.dp)
+            .selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RootTab.entries.forEach { tab ->
+            val isSelected = tab == selected
+            val color by animateColorAsState(if (isSelected) DlColor.Accent else DlColor.TextSecondary, tween(160), label = "tabColor")
+            val icon = when (tab) {
+                RootTab.Home -> HomeGlyph
+                RootTab.Commands -> ListGlyph
+                RootTab.Settings -> GearGlyph
+            }
+            Column(
+                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(28.dp))
+                    .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(tab) }),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(icon, null, tint = color, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    tab.label,
+                    style = DlType.NavLabel.copy(
+                        color = color,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                )
             }
         }
     }

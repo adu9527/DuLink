@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack: () -> Unit, onTest: (String) -> Unit) {
+fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack: () -> Unit, rootTab: Boolean = false, onTest: (String) -> Unit) {
     val sets by model.sets.collectAsStateWithLifecycle()
     val runner by model.runner.collectAsStateWithLifecycle()
     val feedback by model.feedback.collectAsStateWithLifecycle()
@@ -86,22 +86,34 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
     val running = runner.phase == "RUNNING"
     val title = when {
         text != null -> if (editing) "编辑指令集 JSON" else "粘贴 JSON"
-        selected != null -> "指令集"
+        selected != null -> "产测序列"
         selectMode -> "选择要删除的指令集"
-        else -> "指令集与序列"
+        else -> "产测序列"
     }
+    val isMainList = text == null && selected == null && !selectMode
     Column(Modifier.fillMaxSize().background(DlColor.Page)) {
-        DlTopBar(
-            title = title,
-            onBack = {
-                when {
-                    text != null -> { text = null; editError = "" }
-                    selectedId != null -> selectedId = null
-                    selectMode -> { selectMode = false; checkedIds.clear() }
-                    else -> onBack()
-                }
-            },
-        )
+        if (isMainList) {
+            if (rootTab) {
+                Spacer(Modifier.height(4.dp))
+                DlLargeTitle(title)
+            } else {
+                DlNavBar(onBack = onBack)
+                Spacer(Modifier.height(2.dp))
+                DlLargeTitle(title)
+            }
+        } else {
+            DlTopBar(
+                title = title,
+                onBack = {
+                    when {
+                        text != null -> { text = null; editError = "" }
+                        selectedId != null -> selectedId = null
+                        selectMode -> { selectMode = false; checkedIds.clear() }
+                        else -> onBack()
+                    }
+                },
+            )
+        }
         if (notice.isNotEmpty()) {
             DlNotice(notice, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
@@ -145,7 +157,7 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
         } else {
             LazyColumn(
                 Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (rootTab) 128.dp else 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item {
@@ -195,10 +207,10 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                             DlButton(
                                 "删除",
                                 onClick = { selectMode = true; checkedIds.clear() },
-                                style = DlButtonStyle.Outline,
+                                style = DlButtonStyle.Danger,
                                 leading = ClearGlyph,
                                 dense = true,
-                                height = 38.dp,
+                                height = 42.dp,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -258,32 +270,34 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                     if (sets.isEmpty()) item {
                         DlEmptyState(
                             icon = TerminalGlyph,
-                            title = "尚无指令集",
+                            title = "尚无产测序列",
                             body = "从 JSON 文件或剪贴板导入，校验后确认保存",
                             actionLabel = "文件导入",
                             onAction = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                         )
                     }
-                    items(sets, key = { it.id }) { set ->
-                        if (selectMode) {
-                            SelectableSetRow(
-                                title = set.name,
-                                subtitle = "${set.vendor ?: "通用厂商"} · ${set.commands.size} 指令 / ${set.sequences.size} 序列",
-                                checked = set.id in checkedIds,
-                                onToggle = {
-                                    if (set.id in checkedIds) checkedIds.remove(set.id) else checkedIds.add(set.id)
-                                },
-                            )
-                        } else {
-                            // 左滑露出红色删除按钮；点按钮弹确认框，与"删除"入口共用同一确认流程。
-                            SwipeToDeleteRow(onDelete = { confirmDelete = set }) {
-                                DlCard {
-                                    DlRow(
-                                        set.name,
-                                        subtitle = "${set.vendor ?: "通用厂商"} · ${set.transportScope ?: "通用传输"} · ${set.commands.size} 指令 / ${set.sequences.size} 序列",
-                                        onClick = { selectedId = set.id },
+                    if (sets.isNotEmpty()) item(key = "sets-card") {
+                        DlCard {
+                            sets.forEachIndexed { index, set ->
+                                if (selectMode) {
+                                    SelectableSetRow(
+                                        title = set.name,
+                                        subtitle = "${set.vendor ?: "通用厂商"} · ${set.commands.size} 指令 / ${set.sequences.size} 序列",
+                                        checked = set.id in checkedIds,
+                                        onToggle = {
+                                            if (set.id in checkedIds) checkedIds.remove(set.id) else checkedIds.add(set.id)
+                                        },
                                     )
+                                } else {
+                                    // 左滑露出红色删除按钮；点按钮弹确认框，与"删除"入口共用同一确认流程。
+                                    SwipeToDeleteRow(onDelete = { confirmDelete = set }) {
+                                        CommandSetRow(
+                                            title = set.name,
+                                            subtitle = "${set.vendor ?: "通用厂商"} · ${set.transportScope ?: "通用传输"} · ${set.commands.size} 指令 / ${set.sequences.size} 序列",
+                                        ) { selectedId = set.id }
+                                    }
                                 }
+                                if (index != sets.lastIndex) DlDivider(startPadding = if (selectMode) 16.dp else 62.dp)
                             }
                         }
                     }
@@ -544,19 +558,36 @@ private fun SwipeToDeleteRow(onDelete: () -> Unit, content: @Composable () -> Un
     }
 }
 
+/** 指令集列表行：34pt 图标 tile + 标题 + 13pt 副标题 + 细箭头。 */
+@Composable
+private fun CommandSetRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(DlColor.Card).clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 66.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DlIconTile(ListGlyph, DlTiles.Indigo, size = 34.dp, corner = 9.dp, iconSize = 19.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = DlType.RowTitle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(1.dp))
+            Text(subtitle, style = DlType.RowMeta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(ChevronRightGlyph, null, Modifier.size(13.dp), tint = DlColor.TextTertiary)
+    }
+}
+
 /** 多选删除模式下的指令集行：勾选框 + 名称，整行可点切换选中。 */
 @Composable
 private fun SelectableSetRow(title: String, subtitle: String, checked: Boolean, onToggle: () -> Unit) {
-    DlCard {
-        DlRow(
-            title,
-            subtitle = subtitle,
-            onClick = onToggle,
-            leading = {
-                Checkbox(checked, onCheckedChange = { onToggle() }, colors = CheckboxDefaults.colors(checkedColor = DlColor.Accent, uncheckedColor = DlColor.TextTertiary))
-            },
-        )
-    }
+    DlRow(
+        title,
+        subtitle = subtitle,
+        onClick = onToggle,
+        leading = {
+            Checkbox(checked, onCheckedChange = { onToggle() }, colors = CheckboxDefaults.colors(checkedColor = DlColor.Accent, uncheckedColor = DlColor.TextTertiary))
+        },
+    )
 }
 
 @Composable

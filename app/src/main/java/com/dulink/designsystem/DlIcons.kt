@@ -20,10 +20,16 @@ private fun lineIcon(name: String, stroke: Float = 1.8f, path: String): ImageVec
             strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
         ).build()
 
-val BackGlyph by lazy { lineIcon("Back", path = "M20 12H4 M10 18l-6-6 6-6") }
-val AddGlyph by lazy { lineIcon("Add", path = "M12 5v14 M5 12h14") }
-val HomeGlyph by lazy { lineIcon("Home", path = "M3.5 10.8L12 3.8l8.5 7 M5.5 9.3V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.3 M9.5 20v-6h5v6") }
+val BackGlyph by lazy { lineIcon("Back", stroke = 2.2f, path = "M15 5l-7 7 7 7") }
+val AddGlyph by lazy { lineIcon("Add", stroke = 2.2f, path = "M12 5.5v13 M5.5 12h13") }
+val HomeGlyph by lazy { lineIcon("Home", path = "M4 10.8L12 4l8 6.8v8.2a1 1 0 0 1-1 1h-4.6v-5.6H9.6V20H5a1 1 0 0 1-1-1z") }
 val SettingsGlyph by lazy { lineIcon("Settings", path = "M4 7.5h8 M18 7.5h2 M4 16.5h2 M12 16.5h8 M15 5.2a2.3 2.3 0 1 1 0 4.6a2.3 2.3 0 0 1 0-4.6z M9 14.2a2.3 2.3 0 1 1 0 4.6a2.3 2.3 0 0 1 0-4.6z") }
+val GearGlyph by lazy { lineIcon("Gear", stroke = 1.6f, path = "M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9.1a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.05a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z M12 15.1a3.1 3.1 0 1 0 0-6.2a3.1 3.1 0 0 0 0 6.2z") }
+val ListGlyph by lazy { lineIcon("List", path = "M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M8 10h8 M8 14h5") }
+val SignalWavesGlyph by lazy { lineIcon("SignalWaves", stroke = 2.1f, path = "M12 12m-1.2 0a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0 M8.5 8.5a4.9 4.9 0 0 0 0 7 M15.5 8.5a4.9 4.9 0 0 1 0 7 M5.6 5.6a9 9 0 0 0 0 12.8 M18.4 5.6a9 9 0 0 1 0 12.8") }
+val FolderGlyph by lazy { lineIcon("Folder", path = "M3.5 7.5c0-1.1.9-2 2-2h4l2 2h7c1.1 0 2 .9 2 2v8c0 1.1-.9 2-2 2h-13c-1.1 0-2-.9-2-2z") }
+val LockGlyph by lazy { lineIcon("Lock", path = "M6.5 10.5h11a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20v-8a1.5 1.5 0 0 1 1.5-1.5z M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3") }
+val DocumentGlyph by lazy { lineIcon("Document", path = "M7 3.5h7l4 4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z M14 3.5V8h4 M8.8 12h6.4 M8.8 15.5h6.4") }
 val SearchGlyph by lazy { lineIcon("Search", path = "M10.5 4.5a6 6 0 1 0 0 12a6 6 0 0 0 0-12z M15.3 15.3L20 20") }
 val CloseGlyph by lazy { lineIcon("Close", path = "M6.5 6.5l11 11 M17.5 6.5l-11 11") }
 val ChevronDownGlyph by lazy { lineIcon("ChevronDown", path = "M6 9.5l6 6 6-6") }

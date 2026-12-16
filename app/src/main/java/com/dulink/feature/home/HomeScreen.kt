@@ -1,17 +1,25 @@
 package com.dulink.feature.home
 
-import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -19,12 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -36,6 +44,7 @@ import com.dulink.core.model.LinkState
 import com.dulink.core.model.TransportEndpoint
 import com.dulink.core.model.TransportType
 import com.dulink.designsystem.*
+import kotlinx.coroutines.delay
 
 enum class HomeFeature { Ota, Ble, Spp }
 
@@ -48,164 +57,68 @@ fun HomeScreen(
     onDeviceName: () -> Unit,
     onFeature: (HomeFeature) -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = DlDimen.PagePadding).padding(top = DlDimen.TopSpacer),
-    ) {
-        val connected = connection.isHomeConnected
-        val shape = RoundedCornerShape(DlDimen.HeroCorner)
-        Box(
-            Modifier.fillMaxWidth().heightIn(min = DlDimen.HeroHeight)
-                .background(DlColor.Card, shape)
-                .border(0.5.dp, DlColor.CardBorder, shape)
-                .padding(vertical = 24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(contentAlignment = Alignment.Center) {
-                    RippleRings(connected)
-                    Box(
-                        Modifier.size(DlDimen.RingCircle).clip(CircleShape).background(DlColor.AccentSubtle)
-                            .clickable(role = Role.Button, onClickLabel = if (connected) "连接 BLE / SPP" else stringResource(R.string.select_device)) {
-                                if (connected) onConnect() else onScan()
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            if (connected) BluetoothGlyph else AddGlyph,
-                            stringResource(if (connected) R.string.connected else R.string.select_device),
-                            tint = DlColor.Accent,
-                            modifier = Modifier.size(if (connected) 46.dp else 44.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    connection.homeEndpoint?.displayName ?: connection.homeEndpoint?.address ?: stringResource(R.string.not_connected),
-                    style = DlType.DeviceName.copy(color = if (connection.homeEndpoint == null) DlColor.TextTertiary else DlColor.TextPrimary),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp).then(
-                        if (connection.homeEndpoint != null) Modifier.clickable(onClick = onDeviceName) else Modifier,
-                    ),
-                )
-                Spacer(Modifier.height(16.dp))
-                // 胶囊按 106dp 等比放宽；窄屏机型按可用宽度收缩，并预留 20dp 内缩，避免贴死主卡边缘。
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val capsuleWidth = minOf(DlDimen.StatusWidth, (maxWidth - DlDimen.StatusGap * 2 - 20.dp) / 3)
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(DlDimen.StatusGap, Alignment.CenterHorizontally),
-                    ) {
-                        val classicConnected = connection.systemConnectedEndpoints.any { it.type == TransportType.CLASSIC_SPP }
-                        HomeStatus("经典", if (classicConnected) "已连接" else "未连接", classicConnected, Modifier.width(capsuleWidth), onConnectionActions)
-                        HomeStatus("BLE", connection.ble.homeLabel(), connection.ble is LinkState.Ready, Modifier.width(capsuleWidth)) { onFeature(HomeFeature.Ble) }
-                        HomeStatus("SPP", connection.spp.homeLabel(), connection.spp is LinkState.Ready, Modifier.width(capsuleWidth)) { onFeature(HomeFeature.Spp) }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(DlDimen.HeroToPrimary))
-        val buttonShape = RoundedCornerShape(DlDimen.PrimaryCorner)
-        Box(
-            Modifier.fillMaxWidth().heightIn(min = DlDimen.PrimaryHeight)
-                .clip(buttonShape).background(DlColor.AccentFill).clickable(role = Role.Button, onClick = onScan)
-                .padding(vertical = 16.dp),
-            contentAlignment = Alignment.Center,
-        ) { Text(stringResource(R.string.scan_devices), style = DlType.PrimaryLabel) }
-        Spacer(Modifier.height(24.dp))
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DlDimen.FeatureGap)) {
-            HomeFeature.entries.forEach { feature ->
-                val label = when (feature) {
-                    HomeFeature.Ota -> R.string.feature_ota
-                    HomeFeature.Ble -> R.string.feature_ble
-                    HomeFeature.Spp -> R.string.feature_spp
-                }
-                val cardShape = RoundedCornerShape(DlDimen.FeatureCorner)
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = DlDimen.FeatureHeight)
-                        .clip(cardShape).background(DlColor.Card)
-                        .border(0.5.dp, DlColor.CardBorder, cardShape)
-                        .clickable(role = Role.Button) { onFeature(feature) }
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(DlDimen.FeatureIconBackground)
-                            .clip(RoundedCornerShape(DlDimen.FeatureIconCorner))
-                            .background(DlColor.AccentSubtle),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            when (feature) {
-                                HomeFeature.Ota -> FirmwareGlyph
-                                HomeFeature.Ble -> BluetoothLineGlyph
-                                HomeFeature.Spp -> TerminalGlyph
-                            },
-                            null,
-                            tint = DlColor.Accent,
-                            modifier = Modifier.size(DlDimen.FeatureIconSize),
-                        )
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Text(stringResource(label), style = DlType.CardTitle)
-                }
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-    }
-}
+    val audit = LocalInteractionAudit.current
+    val connected = connection.isHomeConnected
+    val deviceLabel = connection.homeEndpoint?.let { it.displayName?.takeIf(String::isNotBlank) ?: it.address } ?: "未连接"
+    val classicConnected = connection.systemConnectedEndpoints.any { it.type == TransportType.CLASSIC_SPP }
 
-/**
- * 通道状态胶囊：描边即空闲，填充即连通。
- *
- * 未连接只用 0.5dp 描边表达"空位"，不给底色，避免主卡里出现三块灰方框；
- * 已连接整块填充成功浅绿，扫视时先看到哪块亮了，而不是去读三遍"未连接"。
- * 状态语义务必通过 stateDescription 播报，不能只靠颜色区分。
- */
-@Composable
-private fun HomeStatus(title: String, status: String, connected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val failed = status == "连接失败"
-    val busy = status == "连接中" || status == "断开中"
-    val filled = failed || connected || busy
-    val dotColor = when {
-        failed -> DlColor.Error
-        connected -> DlColor.Connected
-        busy -> DlColor.Accent
-        else -> DlColor.DotIdle
-    }
-    val labelColor = when {
-        failed -> DlColor.Error
-        connected -> DlColor.Connected
-        busy -> DlColor.TextPrimary
-        else -> DlColor.TextSecondary
-    }
-    Row(
-        modifier
-            .clip(CircleShape)
-            .background(
-                when {
-                    failed -> DlColor.ErrorSubtle
-                    connected -> DlColor.SuccessSubtle
-                    busy -> DlColor.Inset
-                    else -> Color.Transparent
+    Column(
+        Modifier.fillMaxSize().background(DlColor.Page).verticalScroll(rememberScrollState()),
+    ) {
+        Spacer(Modifier.height(4.dp))
+        DlLargeTitle("DuLink")
+
+        DlCard(
+            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 10.dp),
+        ) {
+            DeviceVisual(
+                connected = connected,
+                onCoreClick = {
+                    audit(if (connected) "设备详情" else "扫描设备", "点击设备核心")
+                    if (connected) onConnect() else onScan()
                 },
             )
-            .then(if (filled) Modifier else Modifier.border(0.5.dp, DlColor.StrokeIdle, CircleShape))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { stateDescription = status }
-            .heightIn(min = DlDimen.StatusHeight)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Box(Modifier.size(8.dp).background(dotColor, CircleShape))
-        Spacer(Modifier.width(7.dp))
-        Text(
-            title,
-            style = DlType.Pill.copy(color = labelColor),
-            maxLines = 1,
+            Text(
+                deviceLabel,
+                style = DlType.RowTitle.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (connected) DlColor.TextPrimary else DlColor.TextSecondary,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 10.dp)
+                    .then(
+                        if (connected) Modifier.clickable(role = Role.Button, onClickLabel = "设备名称") {
+                            audit("设备名称", "查看设备名称"); onDeviceName()
+                        } else Modifier,
+                    ),
+            )
+            DlDivider(startPadding = 16.dp)
+            ChannelRow("经典蓝牙", if (classicConnected) "已连接" else "未连接", classicConnected, false, onConnectionActions)
+            DlDivider(startPadding = 16.dp)
+            ChannelRow("BLE", connection.ble.homeLabel(), connection.ble is LinkState.Ready, connection.ble is LinkState.Failed, { onFeature(HomeFeature.Ble) })
+            DlDivider(startPadding = 16.dp)
+            ChannelRow("SPP", connection.spp.homeLabel(), connection.spp is LinkState.Ready, connection.spp is LinkState.Failed, { onFeature(HomeFeature.Spp) })
+        }
+
+        DlButton(
+            label = "扫描设备",
+            onClick = onScan,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 16.dp),
+            leading = SignalWavesGlyph,
+            height = 50.dp,
         )
+
+        DlSectionLabel("工具", Modifier.padding(horizontal = 16.dp).padding(top = 8.dp))
+        DlCard(modifier = Modifier.padding(horizontal = 16.dp)) {
+            ToolRow("OTA 固件升级", FirmwareGlyph, DlTiles.Orange) { onFeature(HomeFeature.Ota) }
+            DlDivider(startPadding = 62.dp)
+            ToolRow("BLE 调试", BluetoothLineGlyph, DlTiles.Blue) { onFeature(HomeFeature.Ble) }
+            DlDivider(startPadding = 62.dp)
+            ToolRow("SPP 串口", TerminalGlyph, DlTiles.Green) { onFeature(HomeFeature.Spp) }
+        }
+        Spacer(Modifier.height(128.dp))
     }
 }
 
@@ -218,43 +131,189 @@ private fun LinkState.homeLabel(): String = when (this) {
 }
 
 @Composable
-private fun RippleRings(connected: Boolean) {
-    val mix by animateFloatAsState(if (connected) 1f else 0f, tween(600), label = "connectionRipple")
-    val currentMix by rememberUpdatedState(mix)
-    val context = LocalContext.current
-    var animationScale by remember { mutableFloatStateOf(1f) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        animationScale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+private fun ChannelRow(title: String, status: String, connected: Boolean, failed: Boolean, onClick: () -> Unit) {
+    val audit = LocalInteractionAudit.current
+    val statusColor = when {
+        failed -> DlColor.Error
+        connected -> DlColor.Connected
+        else -> DlColor.TextSecondary
     }
-    var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(animationScale) {
-        if (animationScale <= 0f) return@LaunchedEffect
-        var previous = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                val duration = 2100f + 1100f * currentMix
-                phase = (phase + (now - previous) / 1_000_000f / duration / animationScale) % 1f
-                previous = now
-            }
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(role = Role.Button, onClick = { audit(title, "打开通道"); onClick() })
+            .heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (connected) DlColor.StateGreen else DlColor.DotIdle))
+        Spacer(Modifier.width(10.dp))
+        Text(title, style = DlType.RowTitle, modifier = Modifier.weight(1f))
+        Text(status, style = DlType.Pill.copy(color = statusColor), maxLines = 1)
+        Spacer(Modifier.width(5.dp))
+        Icon(ChevronRightGlyph, null, Modifier.size(13.dp), tint = DlColor.TextTertiary)
+    }
+}
+
+@Composable
+private fun ToolRow(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, brush: androidx.compose.ui.graphics.Brush, onClick: () -> Unit) {
+    val audit = LocalInteractionAudit.current
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = { audit(title, "打开工具"); onClick() })
+            .heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DlIconTile(icon, brush, size = 34.dp, corner = 9.dp, iconSize = 19.dp)
+        Spacer(Modifier.width(12.dp))
+        Text(title, style = DlType.RowTitle, modifier = Modifier.weight(1f))
+        Icon(ChevronRightGlyph, null, Modifier.size(13.dp), tint = DlColor.TextTertiary)
+    }
+}
+
+@Composable
+private fun DeviceVisual(connected: Boolean, onCoreClick: () -> Unit) {
+    var boosting by remember { mutableStateOf(false) }
+    var tapped by remember { mutableStateOf(false) }
+    LaunchedEffect(boosting) {
+        if (boosting) {
+            delay(1100)
+            boosting = false
         }
     }
-    val accent = DlColor.Accent
-    Canvas(Modifier.size(DlDimen.RingCanvas)) {
-        val baseRadius = DlDimen.RingCircle.toPx() / 2f
-        val stroke = Stroke(1.dp.toPx())
-        if (animationScale <= 0f) {
-            drawCircle(accent.copy(alpha = .26f), baseRadius, style = stroke)
-        } else {
-            // 波纹只作背景呼吸，不抢设备名与按钮；深色下高 alpha 会显得像监控雷达。
-            val peak = .32f - .12f * mix
-            val endScale = 1.86f - .06f * mix
-            repeat(3) { index ->
-                val ringPhase = (phase + index / 3f) % 1f
-                val radius = baseRadius * (1f + (endScale - 1f) * ringPhase)
-                if (radius <= size.minDimension / 2f) {
-                    drawCircle(accent.copy(alpha = peak * (1f - ringPhase)), radius, style = stroke)
+    val tapProgress = remember { Animatable(1f) }
+    LaunchedEffect(tapped) {
+        if (tapped) {
+            tapProgress.snapTo(0f)
+            tapProgress.animateTo(1f, tween(900))
+            tapped = false
+        }
+    }
+
+    val transition = rememberInfiniteTransition(label = "deviceVisual")
+    val spin = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (connected) 48000 else if (boosting) 900 else 4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "spin",
+    )
+    val breath = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(4800, easing = LinearEasing), RepeatMode.Restart),
+        label = "breath",
+    )
+    val ping = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (boosting) 1050 else 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "ping",
+    )
+
+    val lineColor = if (connected) DlColor.StateGreenLine else DlColor.StateBlueLine
+    val coreBg = if (connected) DlColor.StateGreenTint else DlColor.StateBlueTint
+    val coreBgStrong = if (connected) DlColor.StateGreenTintStrong else DlColor.StateBlueTintStrong
+    val coreBorder = if (connected) DlColor.StateGreenBorder else DlColor.StateBlueBorder
+    val coreInk = if (connected) DlColor.StateGreenInk else DlColor.StateBlueInk
+
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val coreScale by animateFloatAsState(if (pressed) 0.93f else if (boosting) 0.96f else 1f, tween(120), label = "coreScale")
+
+    Box(Modifier.fillMaxWidth().height(158.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(width = 148.dp, height = 158.dp)) {
+            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+            val outerR = 66.dp.toPx()
+            val innerR = 53.dp.toPx()
+            drawCircle(lineColor.copy(alpha = if (connected) 0.42f else 0.30f), outerR, center, style = Stroke(1.2.dp.toPx()))
+            drawCircle(lineColor.copy(alpha = 0.16f), innerR, center, style = Stroke(1.dp.toPx()))
+
+            if (!connected) {
+                val base = spin.value * 360f
+                val rectTopLeft = androidx.compose.ui.geometry.Offset(center.x - outerR, center.y - outerR)
+                val rectSize = androidx.compose.ui.geometry.Size(outerR * 2f, outerR * 2f)
+                drawArc(
+                    color = lineColor.copy(alpha = 0.28f),
+                    startAngle = base + 212f,
+                    sweepAngle = 90f,
+                    useCenter = false,
+                    topLeft = rectTopLeft,
+                    size = rectSize,
+                    style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round),
+                )
+                drawArc(
+                    color = lineColor.copy(alpha = 0.80f),
+                    startAngle = base + 292f,
+                    sweepAngle = 62f,
+                    useCenter = false,
+                    topLeft = rectTopLeft,
+                    size = rectSize,
+                    style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round),
+                )
+                repeat(2) { index ->
+                    val p = (ping.value + index * 0.5f) % 1f
+                    val eased = 1f - (1f - p) * (1f - p)
+                    val radius = 44.dp.toPx() + (66.dp.toPx() - 44.dp.toPx()) * eased
+                    drawCircle(
+                        color = lineColor.copy(alpha = 0.34f * (1f - p)),
+                        radius = radius,
+                        center = center,
+                        style = Stroke(1.dp.toPx()),
+                    )
+                }
+            } else {
+                val p = breath.value
+                val eased = 1f - (1f - p) * (1f - p)
+                val radius = 48.dp.toPx() + (66.dp.toPx() - 48.dp.toPx()) * eased
+                drawCircle(
+                    color = lineColor.copy(alpha = 0.26f * (1f - p)),
+                    radius = radius,
+                    center = center,
+                    style = Stroke(1.dp.toPx()),
+                )
+                if (tapProgress.value < 1f) {
+                    val tp = tapProgress.value
+                    val tapR = 44.dp.toPx() + (62.dp.toPx() - 44.dp.toPx()) * tp
+                    drawCircle(
+                        color = lineColor.copy(alpha = 0.50f * (1f - tp)),
+                        radius = tapR,
+                        center = center,
+                        style = Stroke(1.5.dp.toPx()),
+                    )
                 }
             }
+        }
+
+        Box(
+            Modifier.size(88.dp)
+                .graphicsLayer { scaleX = coreScale; scaleY = coreScale }
+                .clip(CircleShape)
+                .background(if (pressed || boosting) coreBgStrong else coreBg)
+                .border(1.dp, coreBorder, CircleShape)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = if (connected) "查看设备详情" else "扫描设备",
+                ) {
+                    if (connected) {
+                        tapped = true
+                    } else {
+                        boosting = true
+                    }
+                    onCoreClick()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (connected) BluetoothLineGlyph else AddGlyph,
+                contentDescription = null,
+                modifier = Modifier.size(36.dp),
+                tint = coreInk,
+            )
         }
     }
 }

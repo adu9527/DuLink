@@ -49,7 +49,8 @@ data class ConnectionSnapshot(
 
     /** 列表的连接状态按地址匹配：同一物理设备任一通道已连（系统连接或调试通道 Ready）即视为已连接。 */
     fun isEndpointConnected(endpoint: TransportEndpoint): Boolean {
-        fun TransportEndpoint.matches() = address.equals(endpoint.address, ignoreCase = true)
+        // 同一物理地址可能同时有 BLE 与经典蓝牙端点；状态徽标不能跨传输类型串用。
+        fun TransportEndpoint.matches() = type == endpoint.type && address.equals(endpoint.address, ignoreCase = true)
         return systemConnectedEndpoints.any { it.matches() } ||
             (ble is LinkState.Ready && ble.endpoint.matches()) ||
             (spp is LinkState.Ready && spp.endpoint.matches())

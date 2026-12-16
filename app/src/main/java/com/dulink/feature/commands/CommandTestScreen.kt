@@ -437,7 +437,7 @@ private fun TestChannelBar(
 }
 
 @Composable
-private fun CommandKey(label: String, enabled: Boolean, active: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun CommandKey(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, active: Boolean = false) {
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape)

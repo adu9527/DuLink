@@ -96,10 +96,10 @@ fun BulkImportActions(
                 picker.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "application/json", "application/octet-stream"))
             },
             enabled = !reading,
-            style = DlButtonStyle.Outline,
+            style = DlButtonStyle.Tonal,
             leading = DownloadGlyph,
             dense = true,
-            height = 38.dp,
+            height = 42.dp,
             modifier = Modifier.weight(1f),
         )
         DlButton(
@@ -108,7 +108,7 @@ fun BulkImportActions(
             style = DlButtonStyle.Outline,
             leading = InfoGlyph,
             dense = true,
-            height = 38.dp,
+            height = 42.dp,
             modifier = Modifier.weight(1f),
         )
     }

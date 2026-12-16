@@ -3,9 +3,7 @@ package com.dulink.designsystem
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -23,7 +21,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,17 +28,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -51,6 +52,16 @@ import androidx.compose.ui.unit.sp
 enum class DlTone { Neutral, Accent, Success, Warning, Danger }
 
 enum class DlButtonStyle { Primary, Tonal, Outline, Ghost, Danger }
+
+/** 图标 tile 渐变：与 iOS 设置 / 工具列表的语义色块一致，明暗模式共用。 */
+object DlTiles {
+    val Blue: Brush @Composable get() = Brush.linearGradient(listOf(Color(0xFF47A8FF), Color(0xFF0071EC)))
+    val Orange: Brush @Composable get() = Brush.linearGradient(listOf(Color(0xFFFFB74D), Color(0xFFFF8A00)))
+    val Green: Brush @Composable get() = Brush.linearGradient(listOf(Color(0xFF5AD66F), Color(0xFF28A745)))
+    val Indigo: Brush @Composable get() = Brush.linearGradient(listOf(Color(0xFF8583FF), Color(0xFF5856D6)))
+    val Gray: Brush @Composable get() = Brush.linearGradient(listOf(Color(0xFFAEAEB2), Color(0xFF8E8E93)))
+    val Red: Brush @Composable get() = Brush.linearGradient(listOf(Color(0xFFFF6B61), Color(0xFFE5382E)))
+}
 
 @Composable
 private fun toneForeground(tone: DlTone): Color = when (tone) {
@@ -70,7 +81,65 @@ private fun toneBackground(tone: DlTone): Color = when (tone) {
     DlTone.Danger -> DlColor.ErrorSubtle
 }
 
-/** 统一 56dp 顶栏：返回、17sp 标题、右侧动作；底部一条发丝线。 */
+/** 语义色图标块：尺寸 29/34/40/52 对应圆角 7.5/9/10/14，同 iOS 设置图标。 */
+@Composable
+fun DlIconTile(
+    icon: ImageVector,
+    background: Brush,
+    modifier: Modifier = Modifier,
+    size: Dp = 34.dp,
+    corner: Dp = 9.dp,
+    iconSize: Dp = 19.dp,
+) {
+    Box(
+        modifier.size(size).clip(RoundedCornerShape(corner)).background(background),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(iconSize), tint = Color.White)
+    }
+}
+
+/** iOS 风格顶部导航栏：44dp 高、页面底色、返回 chevron / 可选文字，无底部分隔线。 */
+@Composable
+fun DlNavBar(
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    onBack: (() -> Unit)? = null,
+    backLabel: String? = null,
+    centeredTitle: Boolean = false,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Box(modifier.fillMaxWidth().heightIn(min = DlDimen.TopBarHeight), contentAlignment = Alignment.Center) {
+        if (onBack != null) {
+            val audit = LocalInteractionAudit.current
+            Row(
+                Modifier.align(Alignment.CenterStart)
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = "返回", onClick = auditedAction(audit, backLabel ?: "返回", "返回", onBack))
+                    .padding(start = 4.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(BackGlyph, null, Modifier.size(22.dp), tint = DlColor.Accent)
+                if (backLabel != null) {
+                    Spacer(Modifier.width(1.dp))
+                    Text(backLabel, style = DlType.Body.copy(color = DlColor.Accent), maxLines = 1)
+                }
+            }
+        }
+        if (title != null) {
+            Text(
+                title,
+                style = DlType.TopBarTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = if (centeredTitle) 72.dp else 16.dp),
+            )
+        }
+        Row(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
+    }
+}
+
+/** 兼容旧页面的紧凑顶栏：现在用页面底色 + chevron 返回 + 17sp 标题。 */
 @Composable
 fun DlTopBar(
     title: String,
@@ -79,13 +148,13 @@ fun DlTopBar(
     subtitle: String? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    Column(modifier.fillMaxWidth().background(DlColor.Card)) {
+    Column(modifier.fillMaxWidth().background(DlColor.Page)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = DlDimen.TopBarHeight).padding(start = if (onBack != null) 4.dp else 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                DlIconButton(BackGlyph, "返回", onBack, iconSize = 22.dp)
+                DlIconButton(BackGlyph, "返回", onBack, tint = DlColor.Accent, iconSize = 22.dp)
             }
             Column(Modifier.weight(1f).padding(start = if (onBack != null) 2.dp else 0.dp)) {
                 Text(title, style = DlType.TopBarTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -93,34 +162,50 @@ fun DlTopBar(
             }
             Row(verticalAlignment = Alignment.CenterVertically, content = actions)
         }
-        HorizontalDivider(color = DlColor.Divider, thickness = 0.5.dp)
+    }
+}
+
+/** 大标题页头（34sp Bold），用于 Tab 根页面 / 一级页面。 */
+@Composable
+fun DlLargeTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(
+        modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = DlType.LargeTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, style = DlType.BodySecondary)
+            }
+        }
+        if (trailing != null) Row(verticalAlignment = Alignment.CenterVertically, content = trailing)
     }
 }
 
 /** 无返回的一级页面标题。 */
 @Composable
 fun DlPageTitle(text: String, modifier: Modifier = Modifier, trailing: (@Composable RowScope.() -> Unit)? = null) {
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = DlDimen.PagePadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, style = DlType.PageTitle, modifier = Modifier.weight(1f))
-        if (trailing != null) Row(verticalAlignment = Alignment.CenterVertically, content = trailing)
-    }
+    DlLargeTitle(text, modifier, trailing = trailing)
 }
 
 @Composable
 fun DlSectionLabel(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
     Row(
-        modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp).padding(start = 2.dp, end = 2.dp),
+        modifier.fillMaxWidth().padding(top = 18.dp, bottom = 7.dp).padding(start = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text,
-            style = DlType.Meta.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+            style = DlType.Meta.copy(fontWeight = FontWeight.Medium),
             modifier = Modifier.weight(1f),
         )
-        if (trailing != null) Text(trailing, style = DlType.MonoSmall)
+        if (trailing != null) Text(trailing, style = DlType.Meta)
     }
 }
 
@@ -132,12 +217,12 @@ fun DlCard(
     shape: RoundedCornerShape = RoundedCornerShape(DlDimen.CardCorner),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 0.5dp 描边替代"只靠阴影"，保证浅色白卡与深色暗卡在强光下都有清晰轮廓。
     Surface(
         modifier.fillMaxWidth(),
         color = color,
         shape = shape,
-        border = BorderStroke(0.5.dp, DlColor.CardBorder),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
     ) {
         Column(Modifier.padding(contentPadding), content = content)
     }
@@ -152,10 +237,7 @@ fun DlDivider(modifier: Modifier = Modifier, startPadding: Dp = 0.dp) {
     )
 }
 
-/**
- * 通用设置行：标题、可选副标题、右侧当前值/动作与箭头。
- * 行高最小 52dp，保持 48dp 以上点击热区。
- */
+/** 设置 / 列表通用行：17pt 标题、13pt 副标题、右侧值 + 13pt 细箭头。 */
 @Composable
 fun DlRow(
     title: String,
@@ -175,7 +257,7 @@ fun DlRow(
         modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = auditedAction(audit, title, block = onClick)) else Modifier)
             .heightIn(min = minHeight)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.let { Box(Modifier.padding(end = 12.dp)) { it() } }
@@ -188,7 +270,7 @@ fun DlRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (subtitle != null) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 Text(subtitle, style = DlType.RowMeta, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -200,7 +282,7 @@ fun DlRow(
             Icon(
                 ChevronRightGlyph,
                 null,
-                modifier = Modifier.padding(start = 8.dp).size(16.dp),
+                modifier = Modifier.padding(start = 6.dp).size(13.dp),
                 tint = if (danger) DlColor.Error else DlColor.TextTertiary,
             )
         }
@@ -210,36 +292,28 @@ fun DlRow(
 @Composable
 fun DlStatusChip(label: String, modifier: Modifier = Modifier, tone: DlTone = DlTone.Neutral, dot: Boolean = true) {
     Row(
-        modifier.clip(RoundedCornerShape(7.dp)).background(toneBackground(tone)).padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier.clip(RoundedCornerShape(7.dp)).background(toneBackground(tone)).padding(horizontal = 7.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (dot) {
-            Box(Modifier.size(5.dp).background(toneForeground(tone), CircleShape))
+            Box(Modifier.size(6.dp).background(toneForeground(tone), CircleShape))
             Spacer(Modifier.width(5.dp))
         }
-        Text(
-            label,
-            style = DlType.Micro.copy(color = toneForeground(tone)),
-            maxLines = 1,
-        )
+        Text(label, style = DlType.Micro.copy(color = toneForeground(tone)), maxLines = 1)
     }
 }
 
-/**
- * 小标签。`filled = true` 用状态色实心底 + 反色文字，
- * 只留给"当前生效"的状态（如已连接），静态标签仍用浅底，避免层级混淆。
- */
 @Composable
 fun DlTag(text: String, modifier: Modifier = Modifier, tone: DlTone = DlTone.Neutral, filled: Boolean = false) {
     Text(
         text,
-        modifier = modifier.clip(RoundedCornerShape(5.dp))
+        modifier = modifier.clip(RoundedCornerShape(6.dp))
             .background(if (filled) toneForeground(tone) else toneBackground(tone))
-            .padding(horizontal = if (filled) 7.dp else 6.dp, vertical = 2.dp),
+            .padding(horizontal = 7.dp, vertical = 2.dp),
         style = DlType.Micro.copy(
-            color = if (filled) DlColor.Card else toneForeground(tone),
-            letterSpacing = 0.15.sp,
-            fontWeight = if (filled) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+            color = if (filled) Color.White else toneForeground(tone),
+            letterSpacing = 0.1.sp,
+            fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Medium,
         ),
         maxLines = 1,
     )
@@ -253,40 +327,45 @@ fun DlButton(
     style: DlButtonStyle = DlButtonStyle.Primary,
     enabled: Boolean = true,
     leading: ImageVector? = null,
-    height: Dp = 48.dp,
+    height: Dp = 50.dp,
     dense: Boolean = false,
 ) {
     val audit = LocalInteractionAudit.current
     val background = when (style) {
         DlButtonStyle.Primary -> DlColor.AccentFill
         DlButtonStyle.Tonal -> DlColor.AccentSubtle
-        DlButtonStyle.Outline -> Color.Transparent
+        DlButtonStyle.Outline -> DlColor.Inset
         DlButtonStyle.Ghost -> Color.Transparent
         DlButtonStyle.Danger -> DlColor.ErrorSubtle
     }
     val foreground = when (style) {
         DlButtonStyle.Primary -> DlColor.OnAccentFill
         DlButtonStyle.Tonal -> DlColor.Accent
-        DlButtonStyle.Outline, DlButtonStyle.Ghost -> DlColor.TextPrimary
+        DlButtonStyle.Outline -> DlColor.TextPrimary
+        DlButtonStyle.Ghost -> DlColor.Accent
         DlButtonStyle.Danger -> DlColor.Error
     }
-    val shape = RoundedCornerShape(DlDimen.ControlCorner)
+    val shape = RoundedCornerShape(if (style == DlButtonStyle.Primary) DlDimen.PrimaryCorner else DlDimen.ControlCorner)
     val alpha = if (enabled) 1f else 0.42f
+    val labelSize = when {
+        dense -> 13.sp
+        style == DlButtonStyle.Primary && height >= 48.dp -> 17.sp
+        else -> 15.sp
+    }
     Row(
         modifier.heightIn(min = height).clip(shape).background(background.copy(alpha = background.alpha * alpha))
-            .then(if (style == DlButtonStyle.Outline) Modifier.border(1.dp, DlColor.Divider.copy(alpha = alpha), shape) else Modifier)
             .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = auditedAction(audit, label, block = onClick)) else Modifier)
             .padding(horizontal = if (dense) 10.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         if (leading != null) {
-            Icon(leading, null, Modifier.size(if (dense) 15.dp else 18.dp), tint = foreground.copy(alpha = alpha))
+            Icon(leading, null, Modifier.size(if (dense) 15.dp else 17.dp), tint = foreground.copy(alpha = alpha))
             Spacer(Modifier.width(if (dense) 5.dp else 7.dp))
         }
         Text(
             label,
-            style = DlType.Button.copy(color = foreground.copy(alpha = alpha), fontSize = if (dense) 12.sp else 14.sp),
+            style = DlType.Button.copy(color = foreground.copy(alpha = alpha), fontSize = labelSize, fontWeight = FontWeight.SemiBold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -318,7 +397,7 @@ fun DlIconButton(
 @Composable
 fun DlChevron(expanded: Boolean, modifier: Modifier = Modifier, contentDescription: String? = null, tint: Color = DlColor.TextTertiary) {
     val rotation by animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "chevron")
-    Icon(ChevronDownGlyph, contentDescription, modifier.size(16.dp).rotate(rotation), tint = tint)
+    Icon(ChevronDownGlyph, contentDescription, modifier.size(14.dp).rotate(rotation), tint = tint)
 }
 
 @Composable
@@ -331,35 +410,35 @@ fun DlSearchField(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(DlDimen.ControlCorner)
+    val shape = RoundedCornerShape(DlScan.SearchCorner)
     Row(
-        modifier.fillMaxWidth().heightIn(min = 42.dp).clip(shape)
+        modifier.fillMaxWidth().heightIn(min = 40.dp).clip(shape)
             .background(DlColor.Inset)
-            .then(if (focused) Modifier.border(1.dp, DlColor.Accent.copy(alpha = 0.7f), shape) else Modifier)
-            .padding(horizontal = 12.dp),
+            .then(if (focused) Modifier.background(DlColor.Inset) else Modifier)
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(SearchGlyph, null, Modifier.size(17.dp), tint = DlColor.TextTertiary)
-        Spacer(Modifier.width(9.dp))
+        Icon(SearchGlyph, null, Modifier.size(17.dp), tint = DlColor.TextSecondary)
+        Spacer(Modifier.width(7.dp))
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.weight(1f),
             enabled = enabled,
             singleLine = true,
-            textStyle = DlType.Body.copy(color = DlColor.TextPrimary),
+            textStyle = DlType.Body.copy(fontSize = 16.sp, lineHeight = 21.sp, color = DlColor.TextPrimary),
             cursorBrush = SolidColor(DlColor.Accent),
             interactionSource = interaction,
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text(placeholder, style = DlType.Body.copy(color = DlColor.TextTertiary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (value.isEmpty()) Text(placeholder, style = DlType.Body.copy(fontSize = 16.sp, lineHeight = 21.sp, color = DlColor.TextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     inner()
                 }
             },
         )
         if (value.isNotEmpty()) {
-            Spacer(Modifier.width(6.dp))
-            DlIconButton(CloseGlyph, "清除搜索", { onValueChange("") }, size = 28.dp, iconSize = 15.dp, tint = DlColor.TextTertiary)
+            Spacer(Modifier.width(4.dp))
+            DlIconButton(CloseGlyph, "清除搜索", { onValueChange("") }, size = 32.dp, iconSize = 14.dp, tint = DlColor.TextSecondary)
         }
     }
 }
@@ -368,18 +447,25 @@ fun DlSearchField(
 fun DlFilterPill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val audit = LocalInteractionAudit.current
     val bg by animateColorAsState(if (selected) DlColor.AccentSubtle else DlColor.Inset, tween(150), label = "pillBg")
-    val fg by animateColorAsState(if (selected) DlColor.Accent else DlColor.TextSecondary, tween(150), label = "pillFg")
+    val fg by animateColorAsState(if (selected) DlColor.Accent else DlColor.TextPrimary, tween(150), label = "pillFg")
     Box(
-        modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(bg)
+        modifier.heightIn(min = 32.dp).clip(CircleShape).background(bg)
             .then(if (enabled) Modifier.clickable(role = Role.RadioButton, onClick = auditedAction(audit, text, "选择筛选", onClick)) else Modifier)
             .padding(horizontal = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = DlType.Meta.copy(color = if (enabled) fg else DlColor.TextDisabled, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), maxLines = 1)
+        Text(
+            text,
+            style = DlType.Meta.copy(
+                color = if (enabled) fg else DlColor.TextDisabled,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            maxLines = 1,
+        )
     }
 }
 
-/** 分段选择：容器浅底、选中项强调浅底 + 强调色文字；最低 36dp。 */
+/** iOS 分段控件：浅灰轨道 + 选中白色滑块，字重 600。 */
 @Composable
 fun DlSegmented(
     options: List<String>,
@@ -387,30 +473,34 @@ fun DlSegmented(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    height: Dp = 38.dp,
-    monospace: Boolean = true,
+    height: Dp = 36.dp,
+    monospace: Boolean = false,
 ) {
     val audit = LocalInteractionAudit.current
     Row(
-        modifier.clip(RoundedCornerShape(9.dp)).background(DlColor.Inset).padding(3.dp).selectableGroup(),
+        modifier.clip(RoundedCornerShape(10.dp)).background(DlColor.SegmentTrack).padding(2.dp).selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val bg by animateColorAsState(if (selected) DlColor.AccentSubtle else Color.Transparent, tween(150), label = "segBg")
-            val fg by animateColorAsState(if (selected) DlColor.Accent else DlColor.TextSecondary, tween(150), label = "segFg")
+            val bg by animateColorAsState(if (selected) DlColor.SegmentSelected else Color.Transparent, tween(150), label = "segBg")
+            val fg by animateColorAsState(if (selected) DlColor.TextPrimary else DlColor.TextPrimary, tween(150), label = "segFg")
+            val shape = RoundedCornerShape(8.dp)
             Box(
-                Modifier.weight(1f).heightIn(min = height - 6.dp).clip(RoundedCornerShape(7.dp)).background(bg)
+                Modifier.weight(1f).heightIn(min = height - 4.dp)
+                    .then(if (selected) Modifier.shadow(1.5.dp, shape) else Modifier)
+                    .clip(shape).background(bg)
                     .selectable(selected, enabled = enabled, role = Role.RadioButton) { audit(label, "选择选项"); onSelect(index) }
-                    .padding(horizontal = 6.dp),
+                    .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
                     style = DlType.Meta.copy(
                         color = if (enabled) fg else DlColor.TextDisabled,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+                        fontSize = 13.sp,
                     ),
                     maxLines = 1,
                 )
@@ -419,11 +509,11 @@ fun DlSegmented(
     }
 }
 
-/** 44dp 顶部分段标签，选中项带 2dp 强调下划线。 */
+/** 旧式顶部下划线页签（兼容部分二级页面）。 */
 @Composable
 fun DlTabRow(tabs: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val audit = LocalInteractionAudit.current
-    Column(modifier.fillMaxWidth().background(DlColor.Card)) {
+    Column(modifier.fillMaxWidth().background(DlColor.Page)) {
         Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             tabs.forEachIndexed { index, label ->
                 val selected = index == selectedIndex
@@ -436,11 +526,12 @@ fun DlTabRow(tabs: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, mo
                         label,
                         style = DlType.RowTitle.copy(
                             color = if (selected) DlColor.TextPrimary else DlColor.TextSecondary,
-                            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            fontSize = 15.sp,
                         ),
                         maxLines = 1,
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(5.dp))
                     Box(
                         Modifier.widthIn(min = 22.dp).height(2.dp)
                             .clip(RoundedCornerShape(1.dp))
@@ -449,7 +540,6 @@ fun DlTabRow(tabs: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, mo
                 }
             }
         }
-        HorizontalDivider(color = DlColor.Divider, thickness = 0.5.dp)
     }
 }
 
@@ -463,20 +553,20 @@ fun DlEmptyState(
     onAction: (() -> Unit)? = null,
 ) {
     Column(
-        modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 44.dp),
+        modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(DlColor.Inset), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(22.dp), tint = DlColor.TextTertiary)
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(DlColor.Inset), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(24.dp), tint = DlColor.TextSecondary)
         }
         Spacer(Modifier.height(14.dp))
-        Text(title, style = DlType.RowTitle, textAlign = TextAlign.Center)
+        Text(title, style = DlType.RowTitle.copy(fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center)
         if (body != null) {
             Spacer(Modifier.height(5.dp))
             Text(body, style = DlType.Meta, textAlign = TextAlign.Center)
         }
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                 Text(actionLabel, style = DlType.Button, color = DlColor.Accent)
             }
@@ -484,13 +574,12 @@ fun DlEmptyState(
     }
 }
 
-/** 带选中态、等宽数据与状态点的“数据块”，用于日志详情与原始数据。 */
 @Composable
 fun DlCodeBlock(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
     SelectionContainer {
         Text(
             text,
-            modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(DlColor.CardMuted).padding(10.dp),
+            modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DlColor.CardMuted).padding(10.dp),
             style = DlType.MonoSmall,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
@@ -498,7 +587,7 @@ fun DlCodeBlock(text: String, modifier: Modifier = Modifier, maxLines: Int = Int
     }
 }
 
-/** 统一输入框：浅色填充、1dp 发丝描边、聚焦强调色、可选等宽数据。 */
+/** 统一输入框：iOS 浅灰填充圆角，聚焦时系统蓝描边。 */
 @Composable
 fun DlTextField(
     value: String,
@@ -525,34 +614,34 @@ fun DlTextField(
         minLines = minLines,
         maxLines = maxLines,
         shape = RoundedCornerShape(DlDimen.ControlCorner),
-        textStyle = DlType.Body.copy(fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default),
+        textStyle = DlType.Body.copy(
+            fontSize = if (monospace) 15.sp else 16.sp,
+            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+        ),
         label = label?.let { { Text(it, style = DlType.Caption) } },
-        placeholder = placeholder?.let { { Text(it, style = DlType.Body.copy(color = DlColor.TextTertiary)) } },
-        supportingText = supportingText?.let { { Text(it, style = DlType.Caption.copy(color = if (isError) DlColor.Error else DlColor.TextTertiary)) } },
+        placeholder = placeholder?.let { { Text(it, style = DlType.Body.copy(fontSize = 15.sp, color = DlColor.TextSecondary)) } },
+        supportingText = supportingText?.let { { Text(it, style = DlType.Caption.copy(color = if (isError) DlColor.Error else DlColor.TextSecondary)) } },
         trailingIcon = trailingIcon,
         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
             focusedBorderColor = DlColor.Accent,
-            unfocusedBorderColor = DlColor.Divider,
-            disabledBorderColor = DlColor.Divider,
+            unfocusedBorderColor = Color.Transparent,
+            disabledBorderColor = Color.Transparent,
+            errorBorderColor = DlColor.Error,
             focusedContainerColor = DlColor.CardMuted,
             unfocusedContainerColor = DlColor.CardMuted,
             disabledContainerColor = DlColor.CardMuted,
             cursorColor = DlColor.Accent,
             focusedTextColor = DlColor.TextPrimary,
             unfocusedTextColor = DlColor.TextPrimary,
+            disabledTextColor = DlColor.TextDisabled,
             focusedLabelColor = DlColor.Accent,
-            unfocusedLabelColor = DlColor.TextTertiary,
-            errorBorderColor = DlColor.Error,
+            unfocusedLabelColor = DlColor.TextSecondary,
+            disabledLabelColor = DlColor.TextDisabled,
+            errorLabelColor = DlColor.Error,
         ),
     )
 }
 
-/**
- * 统一弹窗：18sp 标题、圆角 22、按钮走强调色或危险色。
- *
- * `text` 内部已经是 `Column(verticalScroll)`；调用方不要再嵌套 verticalScroll 或 LazyColumn，
- * 否则内层会以无限高度约束测量并抛 IllegalStateException。
- */
 @Composable
 fun DlAlertDialog(
     title: String,
@@ -565,7 +654,7 @@ fun DlAlertDialog(
     text: @Composable ColumnScope.() -> Unit,
 ) {
     val audit = LocalInteractionAudit.current
-    androidx.compose.runtime.DisposableEffect(title) { audit(title, "打开弹窗"); onDispose {} }
+    DisposableEffect(title) { audit(title, "打开弹窗"); onDispose {} }
     AlertDialog(
         onDismissRequest = auditedAction(audit, title, "关闭弹窗", onDismiss),
         shape = RoundedCornerShape(22.dp),
@@ -581,21 +670,34 @@ fun DlAlertDialog(
         },
         confirmButton = {
             TextButton(onClick = auditedAction(audit, "$title · $confirmLabel", block = onConfirm), enabled = confirmEnabled) {
-                Text(confirmLabel, style = DlType.Button.copy(color = when { !confirmEnabled -> DlColor.TextDisabled; danger -> DlColor.Error; else -> DlColor.Accent }))
+                Text(
+                    confirmLabel,
+                    style = DlType.Body.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = when {
+                            !confirmEnabled -> DlColor.TextDisabled
+                            danger -> DlColor.Error
+                            else -> DlColor.Accent
+                        },
+                    ),
+                )
             }
         },
         dismissButton = if (dismissLabel != null) {
-            { TextButton(onClick = auditedAction(audit, "$title · $dismissLabel", block = onDismiss)) { Text(dismissLabel, style = DlType.Button.copy(color = DlColor.TextSecondary)) } }
+            {
+                TextButton(onClick = auditedAction(audit, "$title · $dismissLabel", block = onDismiss)) {
+                    Text(dismissLabel, style = DlType.Body.copy(color = DlColor.TextSecondary))
+                }
+            }
         } else null,
     )
 }
 
-/** 统一底部弹层：24 圆角、6dp 拖拽条、18sp 标题、20dp 内边距。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DlSheet(onDismiss: () -> Unit, title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val audit = LocalInteractionAudit.current
-    androidx.compose.runtime.DisposableEffect(title) { audit(title ?: "底部面板", "打开面板"); onDispose {} }
+    DisposableEffect(title) { audit(title ?: "底部面板", "打开面板"); onDispose {} }
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = auditedAction(audit, title ?: "底部面板", "关闭面板", onDismiss),
@@ -604,15 +706,16 @@ fun DlSheet(onDismiss: () -> Unit, title: String? = null, content: @Composable C
         contentColor = DlColor.TextPrimary,
         scrimColor = DlColor.Scrim,
         tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
             Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(width = 32.dp, height = 4.dp).clip(CircleShape).background(DlColor.Divider))
+                Box(Modifier.size(width = 36.dp, height = 5.dp).clip(CircleShape).background(DlColor.TextTertiary.copy(alpha = 0.35f)))
             }
         },
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp)) {
             if (title != null) {
-                Text(title, style = DlType.DialogTitle, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                Text(title, style = DlType.DialogTitle, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 12.dp))
             }
             content()
         }
@@ -631,11 +734,11 @@ fun DlSheetAction(
     val fg = if (danger) DlColor.Error else DlColor.TextPrimary
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+            .heightIn(min = 52.dp).padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(32.dp).clip(RoundedCornerShape(9.dp))
+            Modifier.size(30.dp).clip(RoundedCornerShape(8.dp))
                 .background(if (danger) DlColor.ErrorSubtle else DlColor.Inset),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, Modifier.size(17.dp), tint = if (danger) DlColor.Error else DlColor.TextSecondary) }
@@ -644,38 +747,31 @@ fun DlSheetAction(
             Text(title, style = DlType.RowTitle.copy(color = fg), maxLines = 1)
             if (subtitle != null) Text(subtitle, style = DlType.Caption, maxLines = 1)
         }
-        if (showChevron) Icon(ChevronRightGlyph, null, Modifier.size(15.dp), tint = DlColor.TextTertiary)
+        if (showChevron) Icon(ChevronRightGlyph, null, Modifier.size(13.dp), tint = DlColor.TextTertiary)
     }
 }
 
-/** 紧凑的信息提示条，用于连接错误、权限与后续版本说明。 */
 @Composable
 fun DlNotice(text: String, modifier: Modifier = Modifier, tone: DlTone = DlTone.Neutral) {
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(toneBackground(tone)).padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(toneBackground(tone)).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Icon(if (tone == DlTone.Danger) AlertGlyph else InfoGlyph, null, Modifier.padding(top = 1.dp).size(15.dp), tint = toneForeground(tone))
+        Icon(if (tone == DlTone.Danger) AlertGlyph else InfoGlyph, null, Modifier.padding(top = 1.dp).size(16.dp), tint = toneForeground(tone))
         Spacer(Modifier.width(8.dp))
         Text(text, style = DlType.Meta.copy(color = if (tone == DlTone.Neutral) DlColor.TextSecondary else toneForeground(tone)))
     }
 }
 
-/**
- * 紧凑浮层提示：深色底、最多三行、右上角可关闭。
- *
- * 比 Material 默认 Snackbar 更窄更矮，避免在字节终端和测试模式里遮挡输入区与指令网格；
- * 只用于错误、未连接等需要即时告知的信息，成功动作不再弹层。
- */
 @Composable
 fun DlSnackbar(message: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(10.dp)).background(DlColor.SnackBarBg),
+        modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).background(DlColor.SnackBarBg),
     ) {
         Text(
             message,
-            modifier = Modifier.padding(start = 12.dp, end = 26.dp, top = 7.dp, bottom = 7.dp),
-            style = DlType.Meta.copy(color = DlColor.SnackBarText, fontSize = 12.sp, lineHeight = 16.sp),
+            modifier = Modifier.padding(start = 14.dp, end = 28.dp, top = 8.dp, bottom = 8.dp),
+            style = DlType.Meta.copy(color = DlColor.SnackBarText, fontSize = 13.sp, lineHeight = 18.sp),
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
@@ -684,9 +780,9 @@ fun DlSnackbar(message: String, onDismiss: () -> Unit, modifier: Modifier = Modi
             "关闭提示",
             onDismiss,
             modifier = Modifier.align(Alignment.TopEnd).padding(2.dp),
-            size = 20.dp,
-            iconSize = 10.dp,
-            tint = DlColor.SnackBarText.copy(alpha = 0.75f),
+            size = 22.dp,
+            iconSize = 11.dp,
+            tint = DlColor.SnackBarText.copy(alpha = 0.8f),
         )
     }
 }

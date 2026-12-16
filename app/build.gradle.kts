@@ -37,7 +37,7 @@ android {
     lint {
         warningsAsErrors = true
         // 版本按兼容矩阵锁定，依赖升级由专门变更核实。
-        disable += setOf("AndroidGradlePluginVersion", "NewerVersionAvailable")
+        disable += setOf("AndroidGradlePluginVersion", "NewerVersionAvailable", "GradleDependency")
     }
 }
 

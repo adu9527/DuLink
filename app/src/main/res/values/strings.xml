@@ -1,16 +1,6 @@
 <resources>
     <string name="app_name">DuLink</string>
-    <string name="home">主页</string>
-    <string name="settings">设置</string>
-    <string name="not_connected">未连接</string>
-    <string name="connected">已连接</string>
-    <string name="scan_devices">扫描设备</string>
-    <string name="feature_ota">OTA 固件升级</string>
-    <string name="feature_ble">BLE 调试</string>
-    <string name="feature_spp">SPP 串口</string>
     <string name="understood">知道了</string>
-    <string name="select_device">选择设备</string>
-    <string name="about">关于 DuLink</string>
     <string name="about_body">蓝牙调试工具：SPP 串口、BLE GATT、指令集测试、BES OTA。</string>
     <string name="switch_device">切换设备</string>
     <string name="disconnect">断开全部调试通道</string>
