@@ -47,6 +47,7 @@ class BluetoothBackend(private val context: Context) {
     private val classicQuota = ScanQuota()
     private var classicReceiver: BroadcastReceiver? = null
     private var pairingTimeout: Job? = null
+    private val pendingUnpair = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     @Volatile private var ble: BleSession? = null
     @Volatile private var spp: SppSession? = null
 
@@ -97,7 +98,8 @@ class BluetoothBackend(private val context: Context) {
                         ) }
                         systemConnections.refresh()
                         mutableDiscovery.update { state -> state.copy(
-                            classicNearby = state.classicNearby.filter { it.endpoint.address != device.address || supportsClassicDiscovery(device.type) }.map { if (it.endpoint.address == device.address) it.copy(endpoint = it.endpoint.copy(displayName = name ?: it.endpoint.displayName), bonded = device.bondState == BluetoothDevice.BOND_BONDED) else it },
+                            // 正在配对中的设备即使类型暂时未知也保留在附近列表（界面显示「配对中」），配对完成后再归入已配对分组。
+                            classicNearby = state.classicNearby.filter { it.endpoint.address != device.address || supportsClassicDiscovery(device.type) || state.pairingAddress == device.address }.map { if (it.endpoint.address == device.address) it.copy(endpoint = it.endpoint.copy(displayName = name ?: it.endpoint.displayName), bonded = device.bondState == BluetoothDevice.BOND_BONDED) else it },
                             classic = adapter?.bondedDevices.orEmpty().filter { supportsClassicDiscovery(it.type) }.map { TransportEndpoint(TransportType.CLASSIC_SPP, it.address, it.name) }.byPairedAddress(),
                             blePaired = adapter?.bondedDevices.orEmpty().filter { it.type == BluetoothDevice.DEVICE_TYPE_LE || it.type == BluetoothDevice.DEVICE_TYPE_DUAL }.map { TransportEndpoint(TransportType.BLE, it.address, it.name) }.byPairedAddress(),
                         ) }
@@ -105,6 +107,9 @@ class BluetoothBackend(private val context: Context) {
                             pairingTimeout?.cancel()
                             mutableDiscovery.update { it.copy(pairingAddress = null, message = if (device.bondState == BluetoothDevice.BOND_BONDED) "配对成功" else "配对未完成，可重试") }
                             if (device.bondState == BluetoothDevice.BOND_BONDED) mutableSnapshot.update { it.copy(pairedEndpoint = TransportEndpoint(TransportType.CLASSIC_SPP, device.address, name)) }
+                        }
+                        if (intent?.action == BluetoothDevice.ACTION_BOND_STATE_CHANGED && device.bondState == BluetoothDevice.BOND_NONE) {
+                            pendingUnpair.remove(device.address)?.complete(true)
                         }
                     }
                 } else refreshEnvironment()
@@ -580,7 +585,130 @@ class BluetoothBackend(private val context: Context) {
         }
         setLink(type, LinkState.Disconnected)
     }
+    /**
+     * 真正解除系统蓝牙配对：与荣耀智慧空间同一路径，反射调用隐藏 API BluetoothDevice.removeBond()，
+     * 再等待系统广播 BOND_NONE（最长 10 秒）。隐藏 API 被拦截、系统返回 false 或超时都返回 Failure，
+     * 由界面回退到「打开系统蓝牙设置」。
+     */
+    suspend fun unpair(address: String): Result<Unit> = withContext(Dispatchers.Main.immediate) {
+        refreshEnvironment()
+        val env = environment.value
+        if (!env.supported || !env.enabled || !env.connectPermission) {
+            return@withContext Result.failure(IllegalStateException("蓝牙未开启或缺少附近设备权限"))
+        }
+        stopScan()
+        disconnectDevice(address)
+        val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull()
+            ?: return@withContext Result.failure(IllegalStateException("无法获取该蓝牙设备"))
+        when (device.bondState) {
+            BluetoothDevice.BOND_NONE -> { refreshEnvironment(); return@withContext Result.success(Unit) }
+            BluetoothDevice.BOND_BONDING -> return@withContext Result.failure(IllegalStateException("设备正在配对中，请稍后再试"))
+        }
+        val waiter = CompletableDeferred<Boolean>()
+        pendingUnpair[device.address] = waiter
+        try {
+            if (!reflectRemoveBond(device)) return@withContext Result.failure(IllegalStateException("当前系统未允许应用直接取消配对"))
+            val removed = withTimeoutOrNull(10_000) { waiter.await() } ?: false
+            if (!removed) return@withContext Result.failure(IllegalStateException("系统未在 10 秒内完成取消配对"))
+            refreshEnvironment()
+            mutableDiscovery.update { it.copy(message = "已取消系统配对") }
+            Result.success(Unit)
+        } finally {
+            pendingUnpair.remove(device.address)
+        }
+    }
+
+    /** 返回 false 表示隐藏 API 不可用、被系统拒绝或返回 false。 */
+    private fun reflectRemoveBond(device: BluetoothDevice): Boolean = try {
+        val method = BluetoothDevice::class.java.getDeclaredMethod("removeBond")
+        method.isAccessible = true
+        method.invoke(device) as? Boolean ?: false
+    } catch (_: Throwable) {
+        false
+    }
+
+    /**
+     * 断开系统蓝牙连接（保留配对）：走公开 Profile API（A2DP / HFP / HID / LE Audio / 助听器）逐个 disconnect，
+     * 全部 Profile 断开后由系统自动拆除 ACL，效果与系统设置「断开连接」（disconnectAllEnabledProfiles）一致。
+     * 注：Android 16 公开的 BluetoothDevice.disconnect() 要求 BLUETOOTH_PRIVILEGED 或 CompanionDevice 关联，
+     * 普通应用调用会被拒，因此这里不依赖隐藏/受限接口。
+     * 等待系统已连接列表移除该设备（最长 8 秒）；没有可断开的 Profile 或超时返回 Failure。
+     */
+    suspend fun disconnectSystem(address: String): Result<Unit> = withContext(Dispatchers.Main.immediate) {
+        refreshEnvironment()
+        val env = environment.value
+        if (!env.supported || !env.enabled || !env.connectPermission) {
+            return@withContext Result.failure(IllegalStateException("蓝牙未开启或缺少附近设备权限"))
+        }
+        stopScan()
+        disconnectDevice(address)
+        fun stillConnected() = snapshot.value.systemConnectedEndpoints.any { it.address.equals(address, ignoreCase = true) }
+        if (!stillConnected()) return@withContext Result.success(Unit)
+        val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull()
+            ?: return@withContext Result.failure(IllegalStateException("无法获取该蓝牙设备"))
+        if (!requestProfileDisconnect(device)) {
+            return@withContext Result.failure(IllegalStateException("没有可由应用断开的 Profile 连接（可能仅被其他应用的 GATT 连接保持）"))
+        }
+        val deadline = SystemClock.elapsedRealtime() + 8_000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (!stillConnected()) return@withContext Result.success(Unit)
+            delay(150)
+        }
+        // 个别机型断开回调较慢；主动刷新一次 Profile 状态再判定，避免误报失败。
+        refreshEnvironment()
+        delay(200)
+        if (!stillConnected()) Result.success(Unit) else Result.failure(IllegalStateException("系统未在 8 秒内完成断开"))
+    }
+
+    /** 绑定 A2DP/HFP/HID/LE Audio/助听器 Profile 代理并对该设备发起断开；至少一个已连接 Profile 受理时返回 true。 */
+    private suspend fun requestProfileDisconnect(device: BluetoothDevice): Boolean {
+        val adapter = adapter ?: return false
+        val profiles = buildList {
+            add(BluetoothProfile.A2DP)
+            add(BluetoothProfile.HEADSET)
+            add(HID_HOST_PROFILE)
+            if (Build.VERSION.SDK_INT >= 29) add(BluetoothProfile.HEARING_AID)
+            if (Build.VERSION.SDK_INT >= 33) add(BluetoothProfile.LE_AUDIO)
+        }
+        val proxies = java.util.concurrent.ConcurrentHashMap<Int, BluetoothProfile>()
+        val pending = java.util.concurrent.atomic.AtomicInteger(profiles.size)
+        val ready = CompletableDeferred<Unit>()
+        val listener = object : BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                proxies[profile] = proxy
+                if (pending.decrementAndGet() <= 0 && !ready.isCompleted) ready.complete(Unit)
+            }
+            override fun onServiceDisconnected(profile: Int) { proxies.remove(profile) }
+        }
+        profiles.forEach { profile ->
+            val ok = runCatching { adapter.getProfileProxy(context, listener, profile) }.getOrDefault(false)
+            if (!ok && pending.decrementAndGet() <= 0 && !ready.isCompleted) ready.complete(Unit)
+        }
+        withTimeoutOrNull(1_500) { ready.await() }
+        var accepted = false
+        proxies.forEach { (profile, proxy) ->
+            runCatching {
+                val connected = proxy.connectedDevices.any { it.address.equals(device.address, ignoreCase = true) }
+                if (connected && invokeProfileDisconnect(proxy, device)) accepted = true
+            }
+            runCatching { adapter.closeProfileProxy(profile, proxy) }
+        }
+        return accepted
+    }
+
+    /**
+     * 公开 SDK 37 已从各 Profile 类移除 disconnect(BluetoothDevice)，但 Android 16 及以前的设备框架仍是公开方法，
+     * 按运行时类型反射调用即可，不触发 hidden API 拦截。
+     */
+    private fun invokeProfileDisconnect(proxy: BluetoothProfile, device: BluetoothDevice): Boolean = try {
+        val method = proxy.javaClass.getMethod("disconnect", BluetoothDevice::class.java)
+        method.invoke(proxy, device) as? Boolean ?: false
+    } catch (_: Throwable) {
+        false
+    }
+
     fun disconnectAll() { disconnect(TransportType.BLE); disconnect(TransportType.CLASSIC_SPP) }
+    private companion object { const val HID_HOST_PROFILE = 4 } // BluetoothProfile.HID_HOST，SDK 37 公开 API 未暴露
     fun disconnectDevice(address: String) {
         if (snapshot.value.bleEndpoint?.address == address) disconnect(TransportType.BLE)
         if (snapshot.value.sppEndpoint?.address == address) disconnect(TransportType.CLASSIC_SPP)

@@ -23,6 +23,7 @@ import com.dulink.designsystem.*
 internal fun ConnectionErrorNotice(message: String, modifier: Modifier = Modifier) {
     var details by remember(message) { mutableStateOf(false) }
     val context = LocalContext.current
+    val audit = LocalInteractionAudit.current
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(DlDimen.ControlCorner)).background(DlColor.ErrorSubtle)
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -36,7 +37,7 @@ internal fun ConnectionErrorNotice(message: String, modifier: Modifier = Modifie
             Text(
                 "查看详情",
                 style = DlType.Caption.copy(color = DlColor.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { details = true }.padding(vertical = 4.dp),
+                modifier = Modifier.clip(RoundedCornerShape(5.dp)).clickable { audit("连接错误", "查看详情"); details = true }.padding(vertical = 4.dp),
             )
         }
     }

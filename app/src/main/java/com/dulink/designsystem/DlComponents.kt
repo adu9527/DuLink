@@ -407,12 +407,13 @@ fun DlSearchField(
     modifier: Modifier = Modifier,
     placeholder: String = "搜索名称或 MAC 地址",
     enabled: Boolean = true,
+    minHeight: Dp = 40.dp,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(DlScan.SearchCorner)
     Row(
-        modifier.fillMaxWidth().heightIn(min = 40.dp).clip(shape)
+        modifier.fillMaxWidth().heightIn(min = minHeight).clip(shape)
             .background(DlColor.Inset)
             .then(if (focused) Modifier.background(DlColor.Inset) else Modifier)
             .padding(horizontal = 10.dp),
@@ -731,9 +732,10 @@ fun DlSheetAction(
     showChevron: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val audit = LocalInteractionAudit.current
     val fg = if (danger) DlColor.Error else DlColor.TextPrimary
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = auditedAction(audit, title, block = onClick))
             .heightIn(min = 52.dp).padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

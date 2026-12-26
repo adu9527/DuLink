@@ -131,8 +131,8 @@ class OtaRepository(private val context: Context, private val connections: Conne
             var reserved = false
             var binding: ChannelBinding? = null
             try {
-                // 逐包收发会迅速写满系统日志，并增加 IO 抖动；OTA 阶段改用阶段日志和最终汇总。
-                connections.setOtaDataLogging(false)
+                // OTA 原始收发也完整镜像到系统日志（80 MiB 分片足以承接）；阶段日志与逐包摘要照常保留。
+                connections.setOtaDataLogging(true)
                 connections.sendArbiter.reserve("ota"); reserved = true
                 connections.stopScan()
                 var recoveryAttempt = 0

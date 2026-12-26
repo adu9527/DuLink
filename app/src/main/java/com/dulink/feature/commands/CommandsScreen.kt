@@ -51,6 +51,7 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
     val feedback by model.feedback.collectAsStateWithLifecycle()
     val preview by model.preview.collectAsStateWithLifecycle()
     val draft by model.draft.collectAsStateWithLifecycle()
+    val audit = LocalInteractionAudit.current
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var text by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -404,7 +405,7 @@ fun CommandsScreen(model: CommandsViewModel, initialType: TransportType?, onBack
                     Text(
                         if (update) "改为另存副本" else "改为更新现有指令集",
                         style = DlType.Caption.copy(color = DlColor.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button) { update = !update }.padding(vertical = 4.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button) { audit("导入冲突", if (update) "改为另存副本" else "改为更新现有指令集"); update = !update }.padding(vertical = 4.dp),
                     )
                 }
             },
@@ -510,6 +511,7 @@ private val SwipeRevealWidth = 84.dp
  */
 @Composable
 private fun SwipeToDeleteRow(onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val audit = LocalInteractionAudit.current
     val revealPx = with(LocalDensity.current) { SwipeRevealWidth.toPx() }
     val offsetX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -527,6 +529,7 @@ private fun SwipeToDeleteRow(onDelete: () -> Unit, content: @Composable () -> Un
                     .clip(RoundedCornerShape(DlDimen.CardCorner))
                     .background(DlColor.ErrorSubtle)
                     .clickable(role = Role.Button) {
+                        audit("指令集", "左滑删除")
                         scope.launch { offsetX.animateTo(0f, tween(160)) }
                         onDelete()
                     },
@@ -543,7 +546,7 @@ private fun SwipeToDeleteRow(onDelete: () -> Unit, content: @Composable () -> Un
             Modifier.offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .pointerInput(revealPx) {
                     detectHorizontalDragGestures(
-                        onDragEnd = { settle() },
+                        onDragEnd = { if (offsetX.value < -revealPx / 2) audit("指令集", "左滑露出删除"); settle() },
                         onDragCancel = { settle() },
                     ) { change, dragAmount ->
                         val current = offsetX.value
@@ -561,8 +564,9 @@ private fun SwipeToDeleteRow(onDelete: () -> Unit, content: @Composable () -> Un
 /** 指令集列表行：34pt 图标 tile + 标题 + 13pt 副标题 + 细箭头。 */
 @Composable
 private fun CommandSetRow(title: String, subtitle: String, onClick: () -> Unit) {
+    val audit = LocalInteractionAudit.current
     Row(
-        Modifier.fillMaxWidth().background(DlColor.Card).clickable(role = Role.Button, onClick = onClick)
+        Modifier.fillMaxWidth().background(DlColor.Card).clickable(role = Role.Button, onClick = auditedAction(audit, title, "选择指令集", onClick))
             .heightIn(min = 66.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -580,12 +584,13 @@ private fun CommandSetRow(title: String, subtitle: String, onClick: () -> Unit) 
 /** 多选删除模式下的指令集行：勾选框 + 名称，整行可点切换选中。 */
 @Composable
 private fun SelectableSetRow(title: String, subtitle: String, checked: Boolean, onToggle: () -> Unit) {
+    val audit = LocalInteractionAudit.current
     DlRow(
         title,
         subtitle = subtitle,
-        onClick = onToggle,
+        onClick = { audit(title, "选择指令集"); onToggle() },
         leading = {
-            Checkbox(checked, onCheckedChange = { onToggle() }, colors = CheckboxDefaults.colors(checkedColor = DlColor.Accent, uncheckedColor = DlColor.TextTertiary))
+            Checkbox(checked, onCheckedChange = { audit(title, if (checked) "取消勾选" else "勾选"); onToggle() }, colors = CheckboxDefaults.colors(checkedColor = DlColor.Accent, uncheckedColor = DlColor.TextTertiary))
         },
     )
 }
@@ -604,10 +609,11 @@ private fun MiniAction(    label: String,
         accent -> DlColor.Accent
         else -> DlColor.TextSecondary
     }
+    val audit = LocalInteractionAudit.current
     Row(
         Modifier.clip(RoundedCornerShape(7.dp))
             .background(if (danger) DlColor.ErrorSubtle else if (accent) DlColor.AccentSubtle else DlColor.Inset)
-            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = auditedAction(audit, label, block = onClick)) else Modifier)
             .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

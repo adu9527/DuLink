@@ -28,6 +28,11 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
     val discovery by model.discovery.collectAsStateWithLifecycle()
     val endpoint = target ?: connection.pairedEndpoint
     val scope = rememberCoroutineScope()
+    if (endpoint == null) {
+        // 设备已不在系统配对里（刚取消配对或被系统侧移除）：不展示「名称未获取」的空壳详情页，自动退回上一页。
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
     var uuidVisible by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val paired = endpoint != null && (connection.pairedEndpoint?.address == endpoint.address || (discovery.classic + discovery.blePaired).any { it.address == endpoint.address })
@@ -82,20 +87,16 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
             }
 
             DlSectionLabel("调试通道")
-            // 默认不高亮任何通道，用户点哪个就点亮哪个；已就绪只影响副标题文案。
-            var pickedChannel by rememberSaveable { mutableStateOf<TransportType?>(null) }
-            val bleReady = connection.ble is LinkState.Ready
-            val sppReady = connection.spp is LinkState.Ready
+            // 只有该设备的通道真正就绪（已选中并连接成功）才高亮；仅点进过或未连接保持普通卡片，避免回来仍亮着。
+            val bleReady = (connection.ble as? LinkState.Ready)?.endpoint?.address.equals(endpoint.address, ignoreCase = true)
+            val sppReady = (connection.spp as? LinkState.Ready)?.endpoint?.address.equals(endpoint.address, ignoreCase = true)
             ChannelTile(
                 icon = BluetoothLineGlyph,
                 title = "BLE 调试",
                 caption = if (bleReady) "打开 GATT 调试" else "选择 BLE 端点并浏览 GATT",
-                primary = pickedChannel == TransportType.BLE,
+                primary = bleReady,
                 enabled = endpoint != null,
-                onClick = {
-                    pickedChannel = TransportType.BLE
-                    onBle()
-                },
+                onClick = onBle,
             )
             Spacer(Modifier.height(8.dp))
             ChannelTile(
@@ -106,11 +107,10 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
                     endpoint?.type == TransportType.BLE -> "选择经典蓝牙端点"
                     else -> "连接当前设备"
                 },
-                primary = pickedChannel == TransportType.CLASSIC_SPP,
+                primary = sppReady,
                 enabled = endpoint != null,
                 onClick = {
-                    pickedChannel = TransportType.CLASSIC_SPP
-                    if (endpoint?.type == TransportType.CLASSIC_SPP && connection.spp !is LinkState.Ready) {
+                    if (endpoint?.type == TransportType.CLASSIC_SPP && !sppReady) {
                         uuidVisible = true
                     } else onSpp()
                 },
@@ -133,7 +133,7 @@ fun PairedDeviceScreen(model: DebugViewModel, onBack: () -> Unit, onBle: () -> U
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Text("断开或取消配对请到系统蓝牙设置。", style = DlType.Caption)
+            Text("取消配对会直接移除手机系统蓝牙中的配对记录，之后需要重新配对。", style = DlType.Caption)
         }
     }
     if (uuidVisible) {
@@ -171,6 +171,7 @@ private fun ChannelTile(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val audit = LocalInteractionAudit.current
     // 未选中与页面其它卡片一致（白底/深灰底 + 发丝描边），点过之后才填实心蓝。
     val background = if (primary) DlColor.AccentFill else DlColor.Card
     val foreground = if (primary) DlColor.OnAccentFill else DlColor.TextPrimary
@@ -180,7 +181,7 @@ private fun ChannelTile(
         Modifier.fillMaxWidth().clip(shape)
             .background(background.copy(alpha = background.alpha * alpha))
             .then(if (primary) Modifier else Modifier.border(0.5.dp, DlColor.CardBorder.copy(alpha = alpha), shape))
-            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = auditedAction(audit, title, "打开通道", onClick)) else Modifier)
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -52,6 +52,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
     val busy by model.busy.collectAsStateWithLifecycle()
     val running by model.sequenceRunning.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val audit = LocalInteractionAudit.current
     val snackbar = remember { SnackbarHostState() }
     var settings by remember { mutableStateOf(false) }
     var logHelp by rememberSaveable { mutableStateOf(false) }
@@ -91,7 +92,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
             )
             DlCard(Modifier.padding(horizontal = 16.dp).padding(top = 2.dp)) {
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "打开 BLE 设置") { settings = true }
+                    Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "打开 BLE 设置") { audit("连接信息", "打开 BLE 设置"); settings = true }
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -117,17 +118,17 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                     Text(
                         "选择 / 切换设备",
                         style = DlType.Meta.copy(color = DlColor.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { onSelect() }.padding(vertical = 4.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { audit("选择/切换设备", "点击"); onSelect() }.padding(vertical = 4.dp),
                     )
                     Text(
                         "产测序列",
                         style = DlType.Meta.copy(color = DlColor.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { onCommands() }.padding(vertical = 4.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { audit("产测序列", "点击"); onCommands() }.padding(vertical = 4.dp),
                     )
                     Text(
                         "断开通道",
                         style = DlType.Meta.copy(color = DlColor.Error, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { model.disconnect(TransportType.BLE) }.padding(vertical = 4.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { audit("断开通道", "点击"); model.disconnect(TransportType.BLE) }.padding(vertical = 4.dp),
                     )
                 }
             }
@@ -157,6 +158,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                         DlCard(Modifier.padding(horizontal = 16.dp)) {
                             Row(
                                 Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                                    audit("GATT 服务", if (open) "折叠" else "展开")
                                     servicesOpen = if (open) servicesOpen - id else servicesOpen + id
                                 }.heightIn(min = 54.dp).padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -188,7 +190,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                                     DlDivider(startPadding = 16.dp)
                                     Column(Modifier.fillMaxWidth().background(if (selected) DlColor.AccentSubtle else Color.Transparent)) {
                                         Row(
-                                            Modifier.fillMaxWidth().clickable(role = Role.Button) { target = path }
+                                            Modifier.fillMaxWidth().clickable(role = Role.Button) { audit("GATT 特征", "选择"); target = path }
                                                 .padding(start = 16.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
@@ -229,7 +231,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                                             attribute.descriptors.forEach { descriptor ->
                                                 DlDivider(startPadding = 16.dp)
                                                 Row(
-                                                    Modifier.fillMaxWidth().clickable(role = Role.Button) { target = descriptor }
+                                                    Modifier.fillMaxWidth().clickable(role = Role.Button) { audit("GATT 描述符", "选择"); target = descriptor }
                                                         .padding(start = 28.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
@@ -378,7 +380,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                                 Text(
                                     if (showRaw) "收起原始信息" else "原始信息",
                                     style = DlType.Meta.copy(color = DlColor.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { showRaw = !showRaw }.padding(vertical = 4.dp),
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { audit("原始信息", if (showRaw) "收起" else "展开"); showRaw = !showRaw }.padding(vertical = 4.dp),
                                 )
                                 if (showRaw) DlCodeBlock(raw)
                             }
@@ -391,7 +393,7 @@ fun BleGattScreen(model: DebugViewModel, ready: LinkState.Ready, onBack: () -> U
                                 Text(
                                     "查看完整记录",
                                     style = DlType.Meta.copy(color = DlColor.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
-                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { detail = event }.padding(horizontal = 2.dp, vertical = 4.dp),
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { audit("GATT 完整记录", "查看"); detail = event }.padding(horizontal = 2.dp, vertical = 4.dp),
                                 )
                             }
                         }
@@ -512,8 +514,9 @@ private fun gattGroupShape(index: Int, count: Int): RoundedCornerShape {
 
 @Composable
 private fun LogRow(event: DebugEvent, onClick: () -> Unit) {
+    val audit = LocalInteractionAudit.current
     Column(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = auditedAction(audit, "GATT 日志行 #${event.sequence}", "查看详情", onClick)).padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             KindTag(event.kind)

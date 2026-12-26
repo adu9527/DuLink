@@ -459,6 +459,7 @@ private fun OtaConnectionCard(
     onOpenBluetoothSettings: () -> Unit,
     onOpenAppSettings: () -> Unit,
 ) {
+    val audit = LocalInteractionAudit.current
     val status = when {
         ready != null && matchingConnection && bleServiceReady -> "已就绪" to DlTone.Success
         ready != null && matchingConnection -> "缺少 OTA 服务" to DlTone.Warning
@@ -472,7 +473,7 @@ private fun OtaConnectionCard(
         if (endpoint == null) {
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable(enabled = canSelect, role = Role.Button, onClickLabel = "选择 OTA 设备", onClick = onSelectDevice)
+                    .clickable(enabled = canSelect, role = Role.Button, onClickLabel = "选择 OTA 设备", onClick = auditedAction(audit, "OTA 设备", "选择", onSelectDevice))
                     .heightIn(min = 66.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -590,10 +591,11 @@ private fun OtaFirmwareCard(
     onToggleDetails: () -> Unit,
     onPick: () -> Unit,
 ) {
+    val audit = LocalInteractionAudit.current
     DlCard {
         Row(
             Modifier.fillMaxWidth()
-                .clickable(enabled = enabled, role = Role.Button, onClickLabel = if (file == null) "选择固件" else "更换固件", onClick = onPick)
+                .clickable(enabled = enabled, role = Role.Button, onClickLabel = if (file == null) "选择固件" else "更换固件", onClick = auditedAction(audit, if (file == null) "固件" else "更换固件", "选择", onPick))
                 .heightIn(min = 72.dp)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -632,7 +634,7 @@ private fun OtaFirmwareCard(
             }
             DlDivider()
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggleDetails)
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = auditedAction(audit, "固件信息", if (expanded) "收起" else "展开", onToggleDetails))
                     .heightIn(min = 42.dp).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

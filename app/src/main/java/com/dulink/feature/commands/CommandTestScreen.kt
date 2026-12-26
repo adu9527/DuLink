@@ -59,6 +59,7 @@ fun CommandTestScreen(
     val context = LocalContext.current
     val app = context.applicationContext as DuLinkApplication
     val scope = rememberCoroutineScope()
+    val audit = LocalInteractionAudit.current
     val snackbar = remember { SnackbarHostState() }
     val sets by model.sets.collectAsStateWithLifecycle()
     val connection by model.connection.collectAsStateWithLifecycle()
@@ -278,7 +279,7 @@ fun CommandTestScreen(
                     Box {
                         Row(
                             Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(DlColor.Inset)
-                                .clickable(enabled = !looping, role = Role.Button) { intervalMenu = true }
+                                .clickable(enabled = !looping, role = Role.Button) { audit("发送间隔", "打开菜单"); intervalMenu = true }
                                 .padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -299,12 +300,13 @@ fun CommandTestScreen(
                                             style = DlType.Body.copy(color = if (value == intervalMs) DlColor.Accent else DlColor.TextPrimary),
                                         )
                                     },
-                                    onClick = { intervalMs = value; intervalMenu = false },
+                                    onClick = { audit("发送间隔", "${value}ms"); intervalMs = value; intervalMenu = false },
                                 )
                             }
                             DropdownMenuItem(
                                 text = { Text("自定义…", style = DlType.Body) },
                                 onClick = {
+                                    audit("发送间隔", "自定义")
                                     intervalMenu = false
                                     customInterval = intervalMs.toString()
                                     showCustomInterval = true
@@ -438,12 +440,13 @@ private fun TestChannelBar(
 
 @Composable
 private fun CommandKey(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, active: Boolean = false) {
+    val audit = LocalInteractionAudit.current
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape)
             .background(if (active) DlColor.AccentSubtle else DlColor.Card)
             .border(1.dp, if (active) DlColor.Accent else DlColor.Divider, shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = auditedAction(audit, label, "点击", onClick))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -464,9 +467,10 @@ private fun CommandKey(label: String, enabled: Boolean, onClick: () -> Unit, mod
 /** 列表头部的紧凑动作按钮，保证至少 32dp 触控高度。 */
 @Composable
 private fun SmallAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val audit = LocalInteractionAudit.current
     Row(
         Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(DlColor.Inset)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = auditedAction(audit, label, block = onClick))
             .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

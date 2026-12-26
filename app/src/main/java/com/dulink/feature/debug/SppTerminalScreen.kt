@@ -98,6 +98,7 @@ fun SppTerminalScreen(
     var saveError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val audit = LocalInteractionAudit.current
     val snackbar = remember { SnackbarHostState() }
     val list = rememberLazyListState()
     val window = if (paused) frozen else logs
@@ -168,7 +169,7 @@ fun SppTerminalScreen(
             )
             DlCard(Modifier.padding(horizontal = 16.dp).padding(top = 2.dp)) {
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { settings = true }
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { audit("连接信息", "打开终端设置"); settings = true }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -221,7 +222,7 @@ fun SppTerminalScreen(
                 Box {
                     Row(
                         Modifier.heightIn(min = 34.dp).clip(RoundedCornerShape(9.dp)).background(DlColor.Inset)
-                            .clickable(role = Role.Button) { filterMenu = true }.padding(horizontal = 10.dp),
+                            .clickable(role = Role.Button) { audit("接收过滤", "打开菜单"); filterMenu = true }.padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(filter.label, style = DlType.Meta.copy(color = DlColor.TextPrimary, fontWeight = FontWeight.SemiBold), maxLines = 1)
@@ -232,7 +233,7 @@ fun SppTerminalScreen(
                         TerminalFilter.entries.forEach { mode ->
                             DropdownMenuItem(
                                 text = { Text(mode.label, style = DlType.Body.copy(color = if (mode == filter) DlColor.Accent else DlColor.TextPrimary)) },
-                                onClick = { filter = mode; filterMenu = false; follow = true },
+                                onClick = { audit("接收过滤", mode.label); filter = mode; filterMenu = false; follow = true },
                             )
                         }
                     }
@@ -344,6 +345,7 @@ fun SppTerminalScreen(
                         Modifier.size(38.dp).clip(CircleShape)
                             .background(if (input.isNotBlank() && !busy && !running && connected) DlColor.AccentFill else DlColor.Inset)
                             .clickable(enabled = input.isNotBlank() && !busy && !running, role = Role.Button) {
+                                audit("发送", "点击")
                                 if (connected) model.send(input, encoding, ending)
                                 else scope.launch { snackbar.showSnackbar("SPP 未连接，请先点“重连 SPP”") }
                             },
@@ -361,7 +363,7 @@ fun SppTerminalScreen(
                     Box {
                         Row(
                             Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(DlColor.Inset)
-                                .clickable(enabled = !busy && !running, role = Role.Button) { endingMenu = true }
+                                .clickable(enabled = !busy && !running, role = Role.Button) { audit("行尾符", "打开菜单"); endingMenu = true }
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -373,7 +375,7 @@ fun SppTerminalScreen(
                             LineEnding.entries.forEach { mode ->
                                 DropdownMenuItem(
                                     text = { Text(if (mode == LineEnding.NONE) "不追加换行" else mode.name, style = DlType.Body.copy(color = if (mode == ending) DlColor.Accent else DlColor.TextPrimary)) },
-                                    onClick = { ending = mode; saveFormat(); endingMenu = false },
+                                    onClick = { audit("行尾符", if (mode == LineEnding.NONE) "不追加换行" else mode.name); ending = mode; saveFormat(); endingMenu = false },
                                 )
                             }
                         }
@@ -550,8 +552,9 @@ private fun MessageBubble(event: DebugEvent, textPreview: Boolean, onClick: () -
     val bytes = event.bytes
     val preview = if (bytes == null) event.message else if (textPreview) bytes.take(512).toByteArray().toString(Charsets.UTF_8) else bytes.take(128).toByteArray().hex()
     val suffix = if (bytes != null && bytes.size > if (textPreview) 512 else 128) " …" else ""
+    val audit = LocalInteractionAudit.current
     Column(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = auditedAction(audit, "日志行 #${event.sequence}", "查看详情", onClick))
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -591,10 +594,11 @@ private fun terminalGroupShape(index: Int, count: Int): RoundedCornerShape {
 
 @Composable
 private fun ToolPill(icon: ImageVector, label: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val audit = LocalInteractionAudit.current
     val foreground = if (enabled) DlColor.Accent else DlColor.TextDisabled
     Row(
         modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).background(DlColor.Inset)
-            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = auditedAction(audit, label, block = onClick)) else Modifier)
             .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -607,9 +611,10 @@ private fun ToolPill(icon: ImageVector, label: String, enabled: Boolean, modifie
 
 @Composable
 private fun SaveTargetRow(title: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
+    val audit = LocalInteractionAudit.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .clickable(role = Role.RadioButton, onClick = auditedAction(audit, title, "选择保存目标", onClick))
             .heightIn(min = 44.dp).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

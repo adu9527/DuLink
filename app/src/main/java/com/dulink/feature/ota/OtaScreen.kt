@@ -10,30 +10,53 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dulink.app.DuLinkApplication
 import com.dulink.core.model.LinkState
+import com.dulink.core.storage.AppStorage
 import com.dulink.designsystem.*
 
 @Composable
 fun OtaVendorScreen(onBack: () -> Unit, onBes: () -> Unit) {
     val audit = LocalInteractionAudit.current
+    val context = LocalContext.current
+    // 副标题直接展示固件存放目录：去掉 /storage/emulated/0 前缀，只留应用可见的相对路径，用户照此放 .bin。
+    val binPath = remember {
+        runCatching {
+            val full = AppStorage.bins(context).absolutePath
+            @Suppress("DEPRECATION")
+            val storageRoot = android.os.Environment.getExternalStorageDirectory()?.absolutePath
+            if (!storageRoot.isNullOrEmpty() && full.startsWith("$storageRoot/")) full.substring(storageRoot.length + 1) else full
+        }.getOrDefault("")
+    }
     Column(Modifier.fillMaxSize().background(DlColor.Page)) {
         DlNavBar(onBack = onBack, backLabel = "主页")
         Column(
             Modifier.verticalScroll(rememberScrollState()),
         ) {
-            DlLargeTitle("OTA 固件升级", subtitle = "选择芯片方案")
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp)) {
+                Text("OTA 固件升级", style = DlType.LargeTitle.copy(fontSize = 24.sp, lineHeight = 30.sp))
+                if (binPath.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("bin文件存放路径", style = DlType.Caption, maxLines = 1)
+                    Spacer(Modifier.height(1.dp))
+                    Text(binPath, style = DlType.MonoSmall.copy(fontSize = 12.sp, lineHeight = 16.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             Column(Modifier.padding(horizontal = 16.dp)) {
-                DlSectionLabel("芯片方案")
+                Spacer(Modifier.height(12.dp))
                 DlCard {
                     Row(
                         Modifier.fillMaxWidth()
@@ -51,8 +74,6 @@ fun OtaVendorScreen(onBack: () -> Unit, onBes: () -> Unit) {
                         Icon(ChevronRightGlyph, null, Modifier.size(13.dp), tint = DlColor.TextTertiary)
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("固件从 bin 目录选择；升级时保持前台。", style = DlType.Meta, modifier = Modifier.padding(horizontal = 4.dp))
                 Spacer(Modifier.height(24.dp))
             }
         }

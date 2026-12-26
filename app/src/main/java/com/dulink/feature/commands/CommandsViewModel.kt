@@ -27,11 +27,13 @@ class CommandsViewModel(private val app: DuLinkApplication) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            var previous = ""
+            // null = 尚未收到首个状态；冷启动的初始 IDLE 不记，避免每次启动都写一条无意义的序列记录。
+            var previous: String? = null
+            var previousRecordId: String? = null
+            var loggedAttempts = 0
             app.sequenceRunner.state.collect { state ->
                 val key = "${state.phase}/${state.step}/${state.attempt}"
-                if (key != previous) {
-                    previous = key
+                if (previous != null && key != previous) {
                     app.systemLogger.log(
                         if (state.phase == "FAILED") "ERROR" else "SYSTEM",
                         "序列执行",
@@ -43,6 +45,36 @@ class CommandsViewModel(private val app: DuLinkApplication) : ViewModel() {
                             put("attempt", state.attempt.toString())
                         },
                     )
+                }
+                previous = key
+                // 每次尝试（含重试、跳过、超时）连同发送与响应 HEX 写入系统日志，运行记录 DB 之外再留一份可导出的文本轨迹。
+                val record = state.record
+                if (record != null) {
+                    if (record.id != previousRecordId) { previousRecordId = record.id; loggedAttempts = 0 }
+                    if (record.attempts.size > loggedAttempts) {
+                        record.attempts.drop(loggedAttempts).forEach { a ->
+                            app.systemLogger.log(
+                                "SYSTEM",
+                                "序列步骤",
+                                "步骤 ${a.step} · 尝试 ${a.attempt}",
+                                "${a.command} → ${a.status}",
+                                buildMap {
+                                    put("record", record.name)
+                                    put("step", a.step.toString())
+                                    put("attempt", a.attempt.toString())
+                                    put("status", a.status)
+                                    put("wait", a.waitType)
+                                    put("elapsedMs", a.elapsedMs.toString())
+                                    put("payloadHex", a.payloadHex)
+                                    if (a.responseHex.isNotEmpty()) put("responseHex", a.responseHex)
+                                    if (a.responseSource.isNotEmpty()) put("source", a.responseSource)
+                                    if (a.truncated) put("truncated", "true")
+                                    if (a.message.isNotEmpty()) put("detail", a.message)
+                                },
+                            )
+                        }
+                        loggedAttempts = record.attempts.size
+                    }
                 }
             }
         }

@@ -104,6 +104,7 @@ fun WorkbenchScreen(model: DebugViewModel, type: TransportType, onBack: () -> Un
     val app = LocalContext.current.applicationContext as DuLinkApplication
     val preferences by app.preferences.values.collectAsStateWithLifecycle(InputPreferences())
     val scope = rememberCoroutineScope()
+    val audit = LocalInteractionAudit.current
     val sequenceRunning by model.sequenceRunning.collectAsStateWithLifecycle()
     val connection by model.connection.collectAsStateWithLifecycle()
     val gatt by model.gatt.collectAsStateWithLifecycle()
@@ -245,7 +246,7 @@ fun WorkbenchScreen(model: DebugViewModel, type: TransportType, onBack: () -> Un
                 Text("文本按块预览；原始 HEX 保留。")
             }
             items(filtered.asReversed(), key = { it.sequence }) { event ->
-                Column(Modifier.fillMaxWidth().clickable { detail = event }.padding(vertical = 8.dp)) {
+                Column(Modifier.fillMaxWidth().clickable { audit("调试日志行 #${event.sequence}", "查看详情"); detail = event }.padding(vertical = 8.dp)) {
                     Mono("${time(event.wallTimeMs)} #${event.sequence} ${event.kind} · 会话 ${event.session}")
                     event.path?.let { Mono("${it.characteristic} #${it.instance}${it.descriptor?.let { d -> " / $d" } ?: ""}") }
                     event.bytes?.let { Mono(it.take(64).toByteArray().hex() + if (it.size > 64) " …（点击查看全部 ${it.size} 字节）" else "") }

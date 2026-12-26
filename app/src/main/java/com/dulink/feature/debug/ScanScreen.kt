@@ -4,6 +4,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -17,6 +18,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,14 +42,18 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +61,7 @@ import com.dulink.app.DuLinkApplication
 import com.dulink.core.model.*
 import com.dulink.designsystem.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private const val DefaultSppUuid = "00001101-0000-1000-8000-00805f9b34fb"
@@ -73,10 +80,12 @@ fun ScanScreen(
     selectOnly: Boolean = false,
     connectOnSelect: Boolean = false,
     connectUuid: String = "",
+    onUnpair: (TransportEndpoint) -> Unit = {},
     onConnected: (TransportType) -> Unit,
 ) {
     val discovery by model.discovery.collectAsStateWithLifecycle()
     val environment by model.environment.collectAsStateWithLifecycle()
+    val audit = LocalInteractionAudit.current
     val initialMode = when {
         selectOnly -> if (initialClassic) ScanMode.Spp else ScanMode.Ble
         pairingOnly -> ScanMode.Classic
@@ -90,6 +99,7 @@ fun ScanScreen(
     var minimumRssi by rememberSaveable { mutableStateOf<Int?>(null) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    var swipedKey by remember { mutableStateOf<String?>(null) }
     var sppUuidTarget by remember { mutableStateOf<TransportEndpoint?>(null) }
     var foreground by remember { mutableStateOf(true) }
     var refreshGeneration by remember { mutableIntStateOf(0) }
@@ -103,14 +113,24 @@ fun ScanScreen(
     var sortedBle by remember { mutableStateOf(discovery.devices.byBleSignal()) }
     val latestBle by rememberUpdatedState(discovery.devices)
     val expandedNow by rememberUpdatedState(expanded)
-    LaunchedEffect(Unit) { while (true) { if (expandedNow == null) sortedBle = latestBle.byBleSignal(); delay(1000) } }
-    LaunchedEffect(Unit) { while (true) { if (expandedNow == null) sortedNearby = latestNearby.bySignal(); delay(1000) } }
-    LaunchedEffect(mode) { expanded = null }
+    LaunchedEffect(Unit) { while (true) { sortedBle = if (expandedNow == null) latestBle.byBleSignal() else sortedBle.mergeKeepingOrder(latestBle); delay(1000) } }
+    LaunchedEffect(Unit) { while (true) { sortedNearby = if (expandedNow == null) latestNearby.bySignal() else sortedNearby.mergeNearbyKeepingOrder(latestNearby); delay(1000) } }
+    LaunchedEffect(mode) { expanded = null; swipedKey = null }
     val context = LocalContext.current
     val filter = remember(query, minimumRssi) { ScanFilter(query, minimumRssi) }
-    val devices = remember(sortedBle, filter) { sortedBle.filter(filter::matches) }
-    val nearby = sortedNearby.filter { filter.matches(it.endpoint) }
+    // 整页同一设备只保留一张卡片：已进入「已配对」分组的地址不再出现在附近列表（经典与 BLE 一致）；
+    // 配对进行中（尚未成组）即使出现瞬时连接也留在附近列表并显示「配对中」，配对完成后自动归入上方分组。
     val paired = (if (classic) discovery.classic else discovery.blePaired).byPairedAddress().filter { filter.matches(it) }
+    val pairedKeys = remember(discovery.classic, discovery.blePaired, classic) {
+        (if (classic) discovery.classic else discovery.blePaired).mapTo(HashSet()) { it.address.uppercase() }
+    }
+    fun nearbyVisible(endpoint: TransportEndpoint): Boolean {
+        if (endpoint.address.uppercase() in pairedKeys) return false
+        if (discovery.pairingAddress == endpoint.address) return true
+        return !connection.isEndpointConnected(endpoint)
+    }
+    val devices = sortedBle.filter { filter.matches(it) && nearbyVisible(it.endpoint) }
+    val nearby = sortedNearby.filter { filter.matches(it.endpoint) && nearbyVisible(it.endpoint) }
     var autoExpanded by remember { mutableStateOf(false) }
     val connectedRow = paired.firstOrNull { connection.isEndpointConnected(it) }?.let { "paired:${it.address}" }
         ?: nearby.firstOrNull { connection.isEndpointConnected(it.endpoint) }?.let { "nearby:${it.endpoint.address}" }
@@ -128,7 +148,13 @@ fun ScanScreen(
     val filtered = query.isNotBlank() || !classic && minimumRssi != null
     val link = if (classic) connection.spp else connection.ble
     val connecting = link is LinkState.Connecting || link is LinkState.Discovering
-    val back = { if (expanded != null) expanded = null else onBack() }
+    val back = {
+        when {
+            swipedKey != null -> swipedKey = null
+            expanded != null -> expanded = null
+            else -> onBack()
+        }
+    }
     val chooseDevice: (TransportEndpoint) -> Unit = { endpoint ->
         model.select(endpoint)
         if (connectOnSelect) {
@@ -138,7 +164,9 @@ fun ScanScreen(
         } else onBack()
     }
     val scanning = discovery.scanning || discovery.classicScanning
-    BackHandler(expanded != null) { expanded = null }
+    BackHandler(expanded != null || swipedKey != null) {
+        if (swipedKey != null) swipedKey = null else expanded = null
+    }
     DisposableEffect(Unit) { onDispose { model.stopScan() } }
     LaunchedEffect(refreshing) { if (refreshing) { delay(ScanRefreshCooldownMs); refreshing = false } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { foreground = false; model.stopScan() }
@@ -165,7 +193,7 @@ fun ScanScreen(
     val refreshEnabled = canAct && !connecting && discovery.pairingAddress == null && !refreshing
     val doRefresh: () -> Unit = {
         if (refreshEnabled) {
-            refreshing = true; model.stopScan(); expanded = null; refreshGeneration++
+            refreshing = true; model.stopScan(); expanded = null; swipedKey = null; refreshGeneration++
         }
     }
     val title = when {
@@ -185,7 +213,7 @@ fun ScanScreen(
                     actions = {
                         Row(
                             Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
-                                .clickable(enabled = refreshEnabled, role = Role.Button, onClick = doRefresh)
+                                .clickable(enabled = refreshEnabled, role = Role.Button, onClick = auditedAction(audit, "刷新", block = doRefresh))
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -198,45 +226,29 @@ fun ScanScreen(
                     DlSearchField(query, { query = it })
                 }
             } else {
-                DlNavBar(
-                    onBack = back,
-                    backLabel = "主页",
-                    actions = {
-                        Row(
-                            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
-                                .clickable(enabled = refreshEnabled, role = Role.Button, onClick = doRefresh)
-                                .padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(RefreshGlyph, null, Modifier.size(17.dp), tint = if (refreshEnabled) DlColor.Accent else DlColor.TextDisabled)
-                            Spacer(Modifier.width(4.dp))
-                            Text("刷新", style = DlType.Body.copy(color = if (refreshEnabled) DlColor.Accent else DlColor.TextDisabled))
-                        }
-                    },
-                )
-                Spacer(Modifier.height(2.dp))
-                DlLargeTitle("扫描设备")
+                // 紧凑页头：仅返回 chevron + 17sp 内联标题；「刷新」移到「附近设备」分组标题右侧，与左侧文字同字号。
+                DlTopBar(title = "扫描设备", onBack = back)
                 DlSegmented(
                     options = ScanMode.entries.map { it.label },
                     selectedIndex = mode.ordinal,
                     onSelect = { index -> modeName = ScanMode.entries[index].name; expanded = null },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 6.dp),
-                    height = 36.dp,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 2.dp),
+                    height = 32.dp,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Box(Modifier.padding(horizontal = 16.dp)) {
-                    DlSearchField(query, { query = it })
+                    DlSearchField(query, { query = it }, minHeight = 36.dp)
                 }
             }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
             ) {
                 item(key = "tools") {
                     Column(Modifier.padding(horizontal = 16.dp)) {
                         if (!classic) {
                             Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 2.dp),
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -250,48 +262,8 @@ fun ScanScreen(
                                 }
                             }
                         }
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 32.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (scanning) {
-                                SearchingLabel()
-                            } else if (countdown > 0) {
-                                Text("${countdown}s 后重新扫描", style = DlType.Meta)
-                            } else {
-                                Text(if (classic) mode.label else "BLE 广播", style = DlType.Meta)
-                            }
-                            Spacer(Modifier.weight(1f))
-                            if (filtered) {
-                                Text("$visible / $total 台", style = DlType.MonoSmall)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            if (!selectOnly && !pairingOnly && !classic) {
-                                Text(
-                                    "精细筛选",
-                                    style = DlType.Meta.copy(color = DlColor.Accent, fontWeight = FontWeight.Medium),
-                                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { advanced = !advanced }.padding(horizontal = 4.dp, vertical = 4.dp),
-                                )
-                            } else if (!classic) {
-                                if (!selectOnly) {
-                                    Text(
-                                        "精细筛选",
-                                        style = DlType.Meta.copy(color = DlColor.Accent, fontWeight = FontWeight.Medium),
-                                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { advanced = !advanced }.padding(horizontal = 4.dp, vertical = 4.dp),
-                                    )
-                                }
-                            } else {
-                                Text(
-                                    "系统蓝牙配对",
-                                    style = DlType.Meta.copy(color = DlColor.Accent, fontWeight = FontWeight.Medium),
-                                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                                        .clickable(role = Role.Button) { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-                                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
                         if (advanced && !classic) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(minimumRssi?.let { "最低信号 $it dBm" } ?: "最低信号 不限制", style = DlType.Meta, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { minimumRssi = null; query = "" }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                                     Text("重置", style = DlType.Button.copy(color = DlColor.Accent))
@@ -327,64 +299,110 @@ fun ScanScreen(
                 }
 
                 item(key = "paired-title") {
+                    // 分组标题：左侧「已配对 + 数量」，右侧保留配对/筛选入口；搜索状态与刷新在「附近设备」标题行。
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 7.dp)
-                            .heightIn(min = 32.dp).clickable(role = Role.Button) { pairedExpanded = !pairedExpanded },
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 4.dp)
+                            .heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button) { audit("已配对", if (pairedExpanded) "收起列表" else "展开列表"); pairedExpanded = !pairedExpanded },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("已配对", style = DlType.Meta.copy(fontWeight = FontWeight.Medium))
                         Spacer(Modifier.width(6.dp))
                         CountBadge(paired.size)
                         Spacer(Modifier.weight(1f))
+                        if (classic) {
+                            Text(
+                                "系统蓝牙配对",
+                                style = DlType.Meta.copy(color = DlColor.Accent, fontWeight = FontWeight.Medium),
+                                maxLines = 1,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button) { audit("系统蓝牙配对", "打开"); context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                                    .padding(horizontal = 6.dp, vertical = 7.dp),
+                            )
+                        } else if (!selectOnly) {
+                            Text(
+                                "精细筛选",
+                                style = DlType.Meta.copy(color = DlColor.Accent, fontWeight = FontWeight.Medium),
+                                maxLines = 1,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { audit("精细筛选", if (advanced) "收起" else "展开"); advanced = !advanced }.padding(horizontal = 6.dp, vertical = 7.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
                         DlChevron(pairedExpanded, contentDescription = if (pairedExpanded) "收起已配对设备" else "展开已配对设备")
                     }
                 }
                 if (pairedExpanded) {
                     if (paired.isEmpty()) item {
-                        Text("暂无符合条件的已配对设备", style = DlType.Meta, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                        Text("暂无符合条件的已配对设备", style = DlType.Meta, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                     }
                     itemsIndexed(paired, key = { _, it -> "paired:${it.address}" }) { index, endpoint ->
                         val rowKey = "paired:${endpoint.address}"
                         val shape = groupShape(index, paired.size)
-                        Column(Modifier.padding(horizontal = 16.dp).clip(shape).background(DlColor.Card)) {
-                            DeviceRow(endpoint, null, "", expanded == rowKey, connection.deviceTag(endpoint, paired = true)) { expanded = if (expanded == rowKey) null else rowKey }
-                            ExpandArea(visible = expanded == rowKey) {
-                                Column(Modifier.fillMaxWidth().background(DlColor.CardMuted).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    when {
-                                        selectOnly -> DlButton(if (connectOnSelect) "连接此设备" else "选择此设备", { chooseDevice(endpoint) }, modifier = Modifier.fillMaxWidth(), height = 42.dp)
-                                        mode == ScanMode.Classic -> DlButton(
-                                            label = if (discovery.pairingAddress == endpoint.address) "等待系统配对…" else "查看设备",
-                                            onClick = { waitingPair = endpoint.address; model.pair(endpoint) },
-                                            enabled = discovery.pairingAddress == null,
-                                            modifier = Modifier.fillMaxWidth(),
-                                            height = 42.dp,
-                                        )
-                                        mode == ScanMode.Spp -> {
-                                            Text("可能提示系统配对；SPP 支持需实测。", style = DlType.Meta)
-                                            DeviceActions({ sppUuidTarget = endpoint }, "连接 SPP")
+                        val card: @Composable () -> Unit = {
+                            Column(Modifier.fillMaxWidth().clip(shape).background(DlColor.Card)) {
+                                // 分组标题已说明「已配对」，行内只在真正连接时标绿点「已连接」，避免每行重复标签。
+                                val tag = connection.deviceTag(endpoint, paired = true)?.takeIf { it == "已连接" }
+                                DeviceRow(endpoint, null, "", expanded == rowKey, tag) {
+                                    if (swipedKey == rowKey) swipedKey = null else expanded = if (expanded == rowKey) null else rowKey
+                                }
+                                ExpandArea(visible = expanded == rowKey) {
+                                    Column(Modifier.fillMaxWidth().background(DlColor.CardMuted).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        when {
+                                            selectOnly -> DlButton(if (connectOnSelect) "连接此设备" else "选择此设备", { chooseDevice(endpoint) }, modifier = Modifier.fillMaxWidth(), height = 42.dp)
+                                            mode == ScanMode.Classic -> DlButton(
+                                                label = if (discovery.pairingAddress == endpoint.address) "等待系统配对…" else "查看设备",
+                                                onClick = { waitingPair = endpoint.address; model.pair(endpoint) },
+                                                enabled = discovery.pairingAddress == null,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                height = 42.dp,
+                                            )
+                                            mode == ScanMode.Spp -> {
+                                                Text("可能提示系统配对；SPP 支持需实测。", style = DlType.Meta)
+                                                DeviceActions({ sppUuidTarget = endpoint }, "连接 SPP")
+                                            }
+                                            else -> DeviceActions({ model.connect(endpoint, DefaultSppUuid); onConnected(TransportType.BLE) }, "连接 BLE")
                                         }
-                                        else -> DeviceActions({ model.connect(endpoint, DefaultSppUuid); onConnected(TransportType.BLE) }, "连接 BLE")
                                     }
                                 }
+                                if (index != paired.lastIndex) DlDivider(startPadding = 16.dp)
                             }
-                            if (index != paired.lastIndex) DlDivider(startPadding = 16.dp)
+                        }
+                        // 已配对卡片支持左滑露出「删除」按钮，点一下进入取消系统配对确认流程（OTA 选择设备页不启用）。
+                        if (selectOnly) {
+                            Box(Modifier.padding(horizontal = 16.dp)) { card() }
+                        } else {
+                            SwipeToDeletePairedRow(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                shape = shape,
+                                revealed = swipedKey == rowKey,
+                                onRevealedChange = { open ->
+                                    swipedKey = when {
+                                        open -> rowKey
+                                        swipedKey == rowKey -> null
+                                        else -> swipedKey
+                                    }
+                                },
+                                onDelete = { onUnpair(endpoint) },
+                                content = card,
+                            )
                         }
                     }
                 }
 
                 if (classic) {
                     item(key = "nearby-title") {
-                        Row(Modifier.padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("附近设备", style = DlType.Meta.copy(fontWeight = FontWeight.Medium))
-                            Spacer(Modifier.width(6.dp))
-                            CountBadge(nearby.size)
-                        }
+                        NearbyHeader(
+                            count = nearby.size,
+                            status = { ScanStatus(scanning, countdown, filtered, visible, total) },
+                            refreshEnabled = refreshEnabled,
+                            onRefresh = doRefresh,
+                        )
                     }
                     if (nearby.isEmpty() && visible > 0) item {
                         Text(
                             if (scanning) "正在搜索，请让外设进入配对模式…" else "未发现附近设备，点击右上角刷新",
                             style = DlType.Meta,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                         )
                     }
                     itemsIndexed(nearby, key = { _, it -> "nearby:${it.endpoint.address}" }) { index, device ->
@@ -392,7 +410,9 @@ fun ScanScreen(
                         val rowKey = "nearby:${endpoint.address}"
                         val shape = groupShape(index, nearby.size)
                         Column(Modifier.padding(horizontal = 16.dp).clip(shape).background(DlColor.Card)) {
-                            DeviceRow(endpoint, device.rssi, if (!device.seenThisRound) "本轮未发现" else "", expanded == rowKey, connection.deviceTag(endpoint, device.bonded)) { expanded = if (expanded == rowKey) null else rowKey }
+                            // 配对中实时标在卡片上，等系统确认期间卡片不消失；配对完成后自动归入上方「已配对」分组。
+                            val tag = if (discovery.pairingAddress == endpoint.address) "配对中" else connection.deviceTag(endpoint, device.bonded)
+                            DeviceRow(endpoint, device.rssi, if (!device.seenThisRound) "本轮未发现" else "", expanded == rowKey, tag) { expanded = if (expanded == rowKey) null else rowKey }
                             ExpandArea(visible = expanded == rowKey) {
                                 Column(Modifier.fillMaxWidth().background(DlColor.CardMuted).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     when {
@@ -417,17 +437,18 @@ fun ScanScreen(
                     }
                 } else {
                     item(key = "ble-nearby-title") {
-                        Row(Modifier.padding(horizontal = 20.dp).padding(top = 14.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("附近设备", style = DlType.Meta.copy(fontWeight = FontWeight.Medium))
-                            Spacer(Modifier.width(6.dp))
-                            CountBadge(devices.size)
-                        }
+                        NearbyHeader(
+                            count = devices.size,
+                            status = { ScanStatus(scanning, countdown, filtered, visible, total) },
+                            refreshEnabled = refreshEnabled,
+                            onRefresh = doRefresh,
+                        )
                     }
                     if (devices.isEmpty() && visible > 0) item {
                         Text(
                             if (scanning) "正在扫描广播，列表会实时更新…" else "暂无广播设备，点击右上角刷新",
                             style = DlType.Meta,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                         )
                     }
                     itemsIndexed(devices, key = { _, it -> "ble:${it.endpoint.address}" }) { index, device ->
@@ -435,7 +456,11 @@ fun ScanScreen(
                         val rowKey = "ble:${device.endpoint.address}"
                         val shape = groupShape(index, devices.size)
                         Column(Modifier.padding(horizontal = 16.dp).clip(shape).background(DlColor.Card)) {
-                            DeviceRow(device.endpoint, device.rssi, summary, expanded == rowKey, connection.deviceTag(device.endpoint, discovery.blePaired.any { it.address.equals(device.endpoint.address, ignoreCase = true) })) { expanded = if (expanded == rowKey) null else rowKey }
+                            val bleTag = when {
+                                discovery.pairingAddress == device.endpoint.address -> "配对中"
+                                else -> connection.deviceTag(device.endpoint, discovery.blePaired.any { it.address.equals(device.endpoint.address, ignoreCase = true) })
+                            }
+                            DeviceRow(device.endpoint, device.rssi, summary, expanded == rowKey, bleTag) { expanded = if (expanded == rowKey) null else rowKey }
                             ExpandArea(visible = expanded == rowKey) {
                                 if (selectOnly) {
                                     Column(Modifier.fillMaxWidth().background(DlColor.CardMuted).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -513,6 +538,42 @@ private fun ExpandArea(visible: Boolean, content: @Composable () -> Unit) {
     ) { content() }
 }
 
+/** 「附近设备」分组标题：数量 + 扫描状态（正在搜索 / 倒计时 / 筛选计数）+ 右侧「刷新」，字号与左侧标签一致（13sp）。 */
+@Composable
+private fun NearbyHeader(count: Int, status: @Composable () -> Unit, refreshEnabled: Boolean, onRefresh: () -> Unit) {
+    val audit = LocalInteractionAudit.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 2.dp).heightIn(min = 32.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("附近设备", style = DlType.Meta.copy(fontWeight = FontWeight.Medium))
+        Spacer(Modifier.width(6.dp))
+        CountBadge(count)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) { status() }
+        Text(
+            "刷新",
+            style = DlType.Meta.copy(
+                color = if (refreshEnabled) DlColor.Accent else DlColor.TextDisabled,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = refreshEnabled, role = Role.Button, onClick = auditedAction(audit, "刷新", block = onRefresh))
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun ScanStatus(scanning: Boolean, countdown: Int, filtered: Boolean, visible: Int, total: Int) {
+    when {
+        scanning -> SearchingLabel()
+        countdown > 0 -> Text("${countdown}s 后重新扫描", style = DlType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        filtered -> Text("$visible / $total 台", style = DlType.MonoSmall, maxLines = 1)
+    }
+}
+
 @Composable
 private fun SearchingLabel() {
     val transition = rememberInfiniteTransition(label = "searching")
@@ -523,49 +584,140 @@ private fun SearchingLabel() {
         label = "dot",
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).alpha(alpha).background(DlColor.StateBlue, CircleShape))
-        Spacer(Modifier.width(7.dp))
-        Text("正在搜索…", style = DlType.Meta.copy(color = DlColor.StateBlueInk, fontWeight = FontWeight.Medium))
+        Box(Modifier.size(6.dp).alpha(alpha).background(DlColor.StateBlue, CircleShape))
+        Spacer(Modifier.width(5.dp))
+        Text("正在搜索…", style = DlType.Meta.copy(color = DlColor.StateBlueInk, fontWeight = FontWeight.Medium), maxLines = 1)
+    }
+}
+
+/** 已配对卡片左滑露出的「删除」按钮宽度。 */
+private val UnpairRevealWidth = 84.dp
+
+/**
+ * 已配对卡片左滑删除：按住卡片向左拖动露出红色「删除」按钮，过了半个按钮宽度松手吸附展开，否则回弹；
+ * 点「删除」进入取消系统配对确认流程。只响应水平拖拽，不影响 LazyColumn 纵向滚动。
+ * revealed 由外部持有，按返回键 / 刷新 / 切页签时统一收起。
+ */
+@Composable
+private fun SwipeToDeletePairedRow(
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape,
+    revealed: Boolean,
+    onRevealedChange: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val revealPx = with(LocalDensity.current) { UnpairRevealWidth.toPx() }
+    val offsetX = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val audit = LocalInteractionAudit.current
+    val changed = rememberUpdatedState(onRevealedChange)
+    fun settle(open: Boolean) {
+        changed.value(open)
+        scope.launch { offsetX.animateTo(if (open) -revealPx else 0f, tween(180)) }
+    }
+    // 外部收起时归位（例如按系统返回键或点了另一张卡片）。
+    LaunchedEffect(revealed) {
+        if (!revealed && offsetX.value < -1f) offsetX.animateTo(0f, tween(180))
+    }
+    Box(modifier) {
+        // 背景：卡片左移后右侧露出的删除按钮，与卡片同圆角。
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
+            Row(
+                Modifier.fillMaxHeight().width(UnpairRevealWidth).clip(shape).background(DlColor.ErrorSubtle)
+                    .clickable(role = Role.Button) {
+                        audit("已配对设备", "左滑删除")
+                        settle(false)
+                        onDelete()
+                    },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(ClearGlyph, null, Modifier.size(15.dp), tint = DlColor.Error)
+                Spacer(Modifier.width(4.dp))
+                Text("删除", style = DlType.Meta.copy(color = DlColor.Error, fontWeight = FontWeight.Medium))
+            }
+        }
+        // 前景卡片：跟随手势左移。
+        Box(
+            Modifier.offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .pointerInput(revealPx) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val open = offsetX.value < -revealPx / 2
+                            if (open) audit("已配对设备", "左滑露出删除")
+                            settle(open)
+                        },
+                        onDragCancel = { settle(offsetX.value < -revealPx / 2) },
+                    ) { change, dragAmount ->
+                        val current = offsetX.value
+                        val next = (current + dragAmount).coerceIn(-revealPx, 0f)
+                        if (dragAmount < 0f || current < 0f) {
+                            change.consume()
+                            scope.launch { offsetX.snapTo(next) }
+                        }
+                    }
+                },
+        ) { content() }
     }
 }
 
 @Composable
 private fun DeviceRow(endpoint: TransportEndpoint, rssi: Int?, summary: String, expanded: Boolean, tag: String? = null, onClick: () -> Unit) {
+    val audit = LocalInteractionAudit.current
+    // 紧凑双行：设备名单行省略（不再因长名称折成两行撑高），MAC 12sp 紧随其下，48dp 触控高度。
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (expanded) "收起广播详情" else "展开设备详情", onClick = onClick)
-            .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (expanded) "收起广播详情" else "展开设备详情") {
+            audit(endpoint.displayName?.takeIf { it.isNotBlank() } ?: endpoint.address, if (expanded) "收起详情" else "展开详情")
+            onClick()
+        }
+            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 endpoint.displayName?.takeIf { it.isNotBlank() } ?: "名称未获取",
-                style = DlType.RowTitle.copy(fontWeight = FontWeight.Medium),
-                maxLines = 2,
+                style = DlType.RowTitle.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(endpoint.address, style = DlType.MonoSmall, maxLines = 1)
+            Text(endpoint.address, style = DlType.MonoSmall.copy(fontSize = 12.sp, lineHeight = 15.sp), maxLines = 1)
             if (summary.isNotBlank()) {
-                Text(summary, style = DlType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(summary, style = DlType.Meta.copy(fontSize = 12.sp, lineHeight = 16.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (tag != null) {
             Spacer(Modifier.width(8.dp))
             val connected = tag == "已连接"
+            val pairing = tag == "配对中"
             Row(
                 Modifier.clip(RoundedCornerShape(6.dp)).background(Color.Transparent).padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (connected) {
-                    Box(Modifier.size(6.dp).background(DlColor.StateGreen, CircleShape))
+                if (connected || pairing) {
+                    Box(Modifier.size(6.dp).background(if (connected) DlColor.StateGreen else DlColor.StateBlue, CircleShape))
                     Spacer(Modifier.width(4.dp))
                 }
-                Text(tag, style = DlType.Meta.copy(color = if (connected) DlColor.Connected else DlColor.TextSecondary, fontWeight = if (connected) FontWeight.Medium else FontWeight.Normal), maxLines = 1)
+                Text(
+                    tag,
+                    style = DlType.Meta.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = when {
+                            connected -> DlColor.Connected
+                            pairing -> DlColor.StateBlueInk
+                            else -> DlColor.TextSecondary
+                        },
+                        fontWeight = if (connected || pairing) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    maxLines = 1,
+                )
             }
         }
         if (rssi != null) {
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(if (rssi == 127) "未知" else "$rssi dBm", style = DlType.MonoSmall, maxLines = 1)
+                Text(if (rssi == 127) "未知" else "$rssi dBm", style = DlType.MonoSmall.copy(fontSize = 12.sp, lineHeight = 15.sp), maxLines = 1)
                 SignalBars(rssi)
             }
         }

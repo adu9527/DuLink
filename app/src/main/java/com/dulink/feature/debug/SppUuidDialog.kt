@@ -47,6 +47,7 @@ fun SppUuidDialog(
     val preferences by app.preferences.values.collectAsStateWithLifecycle(InputPreferences())
     val profiles by app.preferences.uuidProfiles.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
+    val audit = LocalInteractionAudit.current
     var uuid by rememberSaveable { mutableStateOf(initialUuid ?: "") }
     // 偏好异步加载：只有没有显式初值时才回填一次，避免覆盖用户已输入内容。
     var synced by remember { mutableStateOf(initialUuid != null) }
@@ -104,7 +105,7 @@ fun SppUuidDialog(
                 profiles.forEach { profile ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button) { uuid = profile.uuid; error = null }
+                            .clickable(role = Role.Button) { audit("已保存 UUID 配置", profile.name); uuid = profile.uuid; error = null }
                             .heightIn(min = 44.dp).padding(horizontal = 4.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -149,11 +150,12 @@ fun SppUuidDialog(
 
 @Composable
 private fun QuickAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val audit = LocalInteractionAudit.current
     Text(
         label,
         style = DlType.Caption.copy(color = if (enabled) DlColor.Accent else DlColor.TextDisabled),
         modifier = Modifier.clip(RoundedCornerShape(8.dp))
-            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = auditedAction(audit, "SPP 配置 · $label", block = onClick)) else Modifier)
             .padding(horizontal = 8.dp, vertical = 8.dp),
     )
 }

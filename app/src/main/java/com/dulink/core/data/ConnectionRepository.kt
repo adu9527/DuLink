@@ -95,6 +95,26 @@ class ConnectionRepository(context: Context, private val logger: SystemLogger) {
         backend.disconnectDevice(address)
     }
 
+    /** 真正解除系统蓝牙配对；失败时由界面回退到系统蓝牙设置。 */
+    suspend fun unpairSystem(address: String, name: String? = null): Result<Unit> {
+        val fields = mapOf("address" to address, "name" to name.orEmpty())
+        logger.user("配对", "取消系统蓝牙配对", fields)
+        val result = backend.unpair(address)
+        result.onSuccess { logger.user("配对", "已取消系统蓝牙配对", fields) }
+            .onFailure { logger.error("配对", "取消系统蓝牙配对失败：${it.message ?: "未知原因"}", fields) }
+        return result
+    }
+
+    /** 断开系统蓝牙连接（保留配对）；失败时由界面回退到系统蓝牙设置。 */
+    suspend fun disconnectSystem(address: String, name: String? = null): Result<Unit> {
+        val fields = mapOf("address" to address, "name" to name.orEmpty())
+        logger.user("连接", "断开系统蓝牙连接", fields)
+        val result = backend.disconnectSystem(address)
+        result.onSuccess { logger.user("连接", "已断开系统蓝牙连接", fields) }
+            .onFailure { logger.error("连接", "断开系统蓝牙连接失败：${it.message ?: "未知原因"}", fields) }
+        return result
+    }
+
     fun clearLogs() {
         logger.user("调试日志", "清空当前调试日志窗口")
         backend.clearLogs()

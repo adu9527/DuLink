@@ -78,6 +78,20 @@ data class ClassicDiscoveryDevice(val endpoint: TransportEndpoint, val rssi: Int
 fun List<ClassicDiscoveryDevice>.bySignal(): List<ClassicDiscoveryDevice> = sortedWith(
     compareByDescending<ClassicDiscoveryDevice> { it.seenThisRound }.thenByDescending { it.rssi ?: Int.MIN_VALUE }.thenBy { it.endpoint.address },
 )
+
+/** 展开详情期间冻结排序，但仍合并最新信号并追加新发现设备，避免「已连接自动展开」时列表永不刷新。 */
+fun List<ScanDevice>.mergeKeepingOrder(latest: List<ScanDevice>): List<ScanDevice> {
+    val fresh = latest.associateBy { it.endpoint.address }
+    val kept = mapNotNull { fresh[it.endpoint.address] }
+    val known = kept.mapTo(HashSet()) { it.endpoint.address }
+    return kept + latest.filter { it.endpoint.address !in known }
+}
+fun List<ClassicDiscoveryDevice>.mergeNearbyKeepingOrder(latest: List<ClassicDiscoveryDevice>): List<ClassicDiscoveryDevice> {
+    val fresh = latest.associateBy { it.endpoint.address }
+    val kept = mapNotNull { fresh[it.endpoint.address] }
+    val known = kept.mapTo(HashSet()) { it.endpoint.address }
+    return kept + latest.filter { it.endpoint.address !in known }
+}
 fun List<ClassicDiscoveryDevice>.withDiscovered(device: ClassicDiscoveryDevice): List<ClassicDiscoveryDevice> {
     val index = indexOfFirst { it.endpoint.address == device.endpoint.address }
     if (index < 0) return (this + device).takeLast(1000)

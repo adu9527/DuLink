@@ -51,12 +51,14 @@ import com.dulink.core.data.ConnectionRepository
 import com.dulink.designsystem.*
 import com.dulink.feature.home.*
 import com.dulink.feature.debug.*
+import com.dulink.core.model.TransportEndpoint
 import com.dulink.core.model.TransportType
 import kotlinx.serialization.Serializable
 import androidx.compose.ui.platform.LocalContext
 import com.dulink.feature.commands.*
 import com.dulink.feature.settings.SettingsScreen
 import com.dulink.feature.ota.*
+import kotlinx.coroutines.launch
 
 @Serializable
 private data object Root : NavKey
@@ -117,19 +119,32 @@ fun DuLinkApp(repository: ConnectionRepository) {
     var systemAction by rememberSaveable { mutableStateOf<String?>(null) }
     var systemActionAddress by rememberSaveable { mutableStateOf<String?>(null) }
     var systemActionName by rememberSaveable { mutableStateOf<String?>(null) }
+    var systemActionBusy by remember { mutableStateOf(false) }
+    var systemActionError by remember { mutableStateOf<String?>(null) }
+    val systemActionScope = rememberCoroutineScope()
     var permissionNotice by rememberSaveable { mutableStateOf(false) }
     var permissionRequested by rememberSaveable { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        application.systemLogger.user("权限", "BLUETOOTH_CONNECT 授权结果", mapOf("granted" to granted.toString()))
         repository.refreshEnvironment()
         permissionNotice = !granted
     }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 31 && context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED && !permissionRequested) {
             permissionRequested = true
+            application.systemLogger.user("权限", "请求 BLUETOOTH_CONNECT", mapOf("sdk" to Build.VERSION.SDK_INT.toString()))
             permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
         }
     }
     val openScan = { backStack.add(Scan(classic = true)); Unit }
+    // 扫描页「已配对」卡片左滑删除：只打开取消配对确认框，确认前不断开 DuLink 通道、不改系统配对。
+    val requestUnpair: (TransportEndpoint) -> Unit = { endpoint ->
+        systemActionAddress = endpoint.address
+        systemActionName = endpoint.displayName
+        systemActionBusy = false
+        systemActionError = null
+        systemAction = "unpair"
+    }
     BackHandler(backStack.lastOrNull() == Root && rootTab != RootTab.Home) { rootTab = RootTab.Home }
 
     CompositionLocalProvider(LocalInteractionAudit provides { control, action -> application.systemLogger.interaction(control, action) }) {
@@ -213,7 +228,7 @@ fun DuLinkApp(repository: ConnectionRepository) {
                         entry<Scan> { key ->
                             ScanScreen(debugViewModel, { backStack.removeLastOrNull() }, initialClassic = key.classic, pairingOnly = key.pairingOnly, onPaired = {
                                 backStack.removeLastOrNull(); backStack.add(DeviceDetail())
-                            }) { type ->
+                            }, onUnpair = requestUnpair) { type ->
                                 backStack.removeLastOrNull()
                                 val destination = if (type == TransportType.BLE) Ble else Spp
                                 if (backStack.lastOrNull() != destination) backStack.add(destination)
@@ -229,7 +244,7 @@ fun DuLinkApp(repository: ConnectionRepository) {
                                     { backStack.add(Commands("BLE")) },
                                     onTest = { backStack.add(TestHub(TransportType.BLE.name)) },
                                 )
-                            } else ScanScreen(debugViewModel, { backStack.removeLastOrNull() }, initialClassic = false) { type -> if (type == TransportType.CLASSIC_SPP) { backStack.removeLastOrNull(); backStack.add(Spp) } }
+                            } else ScanScreen(debugViewModel, { backStack.removeLastOrNull() }, initialClassic = false, onUnpair = requestUnpair) { type -> if (type == TransportType.CLASSIC_SPP) { backStack.removeLastOrNull(); backStack.add(Spp) } }
                         }
                         entry<Spp> {
                             if (connection.spp is com.dulink.core.model.LinkState.Ready) {
@@ -241,13 +256,15 @@ fun DuLinkApp(repository: ConnectionRepository) {
                                     { backStack.add(Commands("SPP")) },
                                     onTest = { backStack.add(TestHub(TransportType.CLASSIC_SPP.name)) },
                                 )
-                            } else ScanScreen(debugViewModel, { backStack.removeLastOrNull() }, initialClassic = true) { type -> if (type == TransportType.BLE) { backStack.removeLastOrNull(); backStack.add(Ble) } }
+                            } else ScanScreen(debugViewModel, { backStack.removeLastOrNull() }, initialClassic = true, onUnpair = requestUnpair) { type -> if (type == TransportType.BLE) { backStack.removeLastOrNull(); backStack.add(Ble) } }
                         }
                         entry<DeviceDetail> { key ->
                             val target = key.address?.let { com.dulink.core.model.TransportEndpoint(if (key.ble) TransportType.BLE else TransportType.CLASSIC_SPP, it, key.name) }
-                            PairedDeviceScreen(debugViewModel, { backStack.removeLastOrNull() }, { backStack.add(Ble) }, { backStack.add(Spp) }, target) { endpoint, unpair ->
+                            PairedDeviceScreen(debugViewModel, { if (backStack.size > 1) backStack.removeLastOrNull() }, { backStack.add(Ble) }, { backStack.add(Spp) }, target) { endpoint, unpair ->
                                 systemActionAddress = endpoint.address
                                 systemActionName = endpoint.displayName
+                                systemActionBusy = false
+                                systemActionError = null
                                 repository.disconnectDevice(endpoint.address)
                                 systemAction = if (unpair) "unpair" else "disconnect"
                             }
@@ -309,6 +326,8 @@ fun DuLinkApp(repository: ConnectionRepository) {
                     connection.homeEndpoint?.let { endpoint ->
                         systemActionAddress = endpoint.address
                         systemActionName = endpoint.displayName
+                        systemActionBusy = false
+                        systemActionError = null
                         repository.disconnectDevice(endpoint.address)
                         systemAction = "disconnect"
                     }
@@ -318,6 +337,8 @@ fun DuLinkApp(repository: ConnectionRepository) {
                     connection.homeEndpoint?.let { endpoint ->
                         systemActionAddress = endpoint.address
                         systemActionName = endpoint.displayName
+                        systemActionBusy = false
+                        systemActionError = null
                         repository.disconnectDevice(endpoint.address)
                         systemAction = "unpair"
                     }
@@ -365,21 +386,89 @@ fun DuLinkApp(repository: ConnectionRepository) {
             },
         )
     }
+    val openBluetoothSettings: () -> Unit = {
+        runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+            .onSuccess { systemAction = null; systemActionError = null }
+            .onFailure { android.widget.Toast.makeText(context, "无法打开设置，请手动进入手机蓝牙设置", android.widget.Toast.LENGTH_LONG).show() }
+    }
     if (systemAction != null) {
+        val unpairAction = systemAction == "unpair"
+        val actionError = systemActionError
+        val busy = systemActionBusy
         DlAlertDialog(
-            title = if (systemAction == "unpair") "断开并清除配对" else "断开设备",
-            onDismiss = { systemAction = null },
-            confirmLabel = "打开系统蓝牙设置",
-            onConfirm = {
-                runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-                    .onSuccess { systemAction = null }
-                    .onFailure { android.widget.Toast.makeText(context, "无法打开设置，请手动进入手机蓝牙设置", android.widget.Toast.LENGTH_LONG).show() }
+            title = when {
+                busy -> if (unpairAction) "正在取消配对…" else "正在断开连接…"
+                actionError != null -> if (unpairAction) "无法直接取消配对" else "无法直接断开"
+                unpairAction -> "取消系统配对"
+                else -> "断开设备"
             },
-            dismissLabel = "关闭",
+            onDismiss = { if (!busy) { systemAction = null; systemActionError = null } },
+            confirmLabel = when {
+                busy -> if (unpairAction) "正在取消…" else "正在断开…"
+                actionError != null -> "打开系统蓝牙设置"
+                unpairAction -> "取消配对"
+                else -> "断开连接"
+            },
+            onConfirm = {
+                when {
+                    busy -> Unit
+                    actionError != null -> openBluetoothSettings()
+                    else -> {
+                        val address = systemActionAddress
+                        val name = systemActionName
+                        if (address == null) systemAction = null else {
+                            val wasConnected = connection.systemConnectedEndpoints.any { it.address.equals(address, ignoreCase = true) }
+                            systemActionBusy = true
+                            systemActionError = null
+                            systemActionScope.launch {
+                                val result = if (unpairAction) repository.unpairSystem(address, name) else repository.disconnectSystem(address, name)
+                                systemActionBusy = false
+                                result.onSuccess {
+                                    systemAction = null
+                                    val label = name?.takeIf { it.isNotBlank() } ?: address
+                                    val message = when {
+                                        unpairAction -> "已取消系统配对：$label"
+                                        wasConnected -> "已断开系统连接：$label"
+                                        else -> "设备当前未连接"
+                                    }
+                                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                                    // 从设备详情页断开连接或清除配对成功后直接退出详情页回主页：断开后设备只剩「未配对」，取消配对后更是无设备可展示。
+                                    while (backStack.size > 1 && backStack.lastOrNull() is DeviceDetail) backStack.removeLastOrNull()
+                                }.onFailure { error ->
+                                    // 断开失败不弹「去系统设置」页面，只提示原因；取消配对失败才保留系统设置兜底页。
+                                    if (unpairAction) systemActionError = error.message ?: "未知原因"
+                                    else {
+                                        systemAction = null
+                                        android.widget.Toast.makeText(context, "无法断开：${error.message ?: "未知原因"}", android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            dismissLabel = if (busy) null else if (actionError == null) "取消" else "关闭",
+            confirmEnabled = !busy,
+            danger = unpairAction && actionError == null,
             text = {
-                systemActionName?.let { Text(it, style = DlType.RowTitle) }
-                Text(if (systemAction == "unpair") "请前往系统蓝牙设置取消配对。" else "请前往系统蓝牙设置断开设备。", style = DlType.BodySecondary)
-                Text("系统配对不等于 DuLink 调试通道。", style = DlType.Caption)
+                systemActionName?.takeIf { it.isNotBlank() }?.let { Text(it, style = DlType.RowTitle) }
+                systemActionAddress?.let { Text(it, style = DlType.MonoSmall) }
+                when {
+                    busy -> Text(
+                        if (unpairAction) "已向系统提交取消配对请求，等待蓝牙服务响应…" else "已向系统提交断开请求，等待蓝牙服务响应…",
+                        style = DlType.BodySecondary,
+                    )
+                    actionError != null -> {
+                        Text(
+                            "${if (unpairAction) "系统未允许直接取消配对" else "系统未允许直接断开连接"}：$actionError",
+                            style = DlType.BodySecondary,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(if (unpairAction) "请前往系统蓝牙设置手动取消配对。" else "请前往系统蓝牙设置手动断开。", style = DlType.BodySecondary)
+                    }
+                    unpairAction -> Text("将从手机系统蓝牙中移除该设备的配对记录，之后连接需要重新配对。", style = DlType.BodySecondary)
+                    else -> Text("将断开手机与设备的系统蓝牙连接，配对记录保留。", style = DlType.BodySecondary)
+                }
             },
         )
     }
@@ -422,9 +511,10 @@ private fun DialogAction(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val audit = LocalInteractionAudit.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = auditedAction(audit, "弹窗动作 · $label", block = onClick)) else Modifier)
             .heightIn(min = 48.dp).padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dulink.BuildConfig
@@ -40,6 +41,7 @@ import com.dulink.core.logging.formatBytes
 import com.dulink.core.storage.AppStorage
 import com.dulink.designsystem.*
 import kotlinx.coroutines.launch
+import java.io.File
 
 @Composable
 fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onCommands: () -> Unit) {
@@ -51,6 +53,7 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
     val snackbar = remember { SnackbarHostState() }
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
     var clearConfirm by rememberSaveable { mutableStateOf(false) }
+    var exporting by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { logger.refreshStats() }
     val open: (Intent) -> Unit = { intent ->
         runCatching { context.startActivity(intent) }.onFailure {
@@ -96,17 +99,6 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
                     )
                     DlDivider(startPadding = 60.dp)
                     SettingsRow(
-                        "清除日志缓存",
-                        subtitle = "不影响指令集和运行记录",
-                        leadingIcon = ClearGlyph,
-                        tile = DlTiles.Red,
-                        danger = !stats.isEmpty,
-                        onClick = if (stats.isEmpty) null else {
-                            { clearConfirm = true; logger.user("日志", "打开清除确认") }
-                        },
-                    )
-                    DlDivider(startPadding = 60.dp)
-                    SettingsRow(
                         "应用存储目录",
                         subtitle = "点按复制路径",
                         value = "复制",
@@ -126,6 +118,72 @@ fun SettingsScreen(preferences: DebugPreferences, logger: SystemLogger, onComman
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
                         )
                     }
+                    DlDivider(startPadding = 60.dp)
+                    SettingsRow(
+                        "导出日志",
+                        subtitle = when {
+                            exporting -> "正在合并日志文件…"
+                            stats.isEmpty -> "暂无日志"
+                            else -> "合并为单个 TXT，通过系统分享发送"
+                        },
+                        leadingIcon = UploadGlyph,
+                        tile = DlTiles.Indigo,
+                        onClick = if (stats.isEmpty || exporting) null else {
+                            {
+                                exporting = true
+                                val files = stats.files
+                                val bytes = stats.bytes
+                                scope.launch {
+                                    logger.user("日志", "导出系统日志", mapOf("files" to files.toString(), "bytes" to bytes.toString()))
+                                    val result = runCatching {
+                                        val dir = File(AppStorage.root(context), "log-export")
+                                        val (file, exported) = logger.exportTextToFile(dir, "dulink-logs")
+                                        // 只保留本次导出的文件，避免旧导出长期占空间。
+                                        dir.listFiles()?.forEach { old -> if (old.name != file.name) runCatching { old.delete() } }
+                                        file to exported
+                                    }
+                                    exporting = false
+                                    result.onSuccess { (file, exported) ->
+                                        logger.user(
+                                            "日志",
+                                            "系统日志已导出",
+                                            mapOf("file" to file.name, "bytes" to exported.toString(), "fileBytes" to file.length().toString()),
+                                        )
+                                        logger.flush()
+                                        val shared = runCatching {
+                                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                            val send = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                putExtra(Intent.EXTRA_SUBJECT, "DuLink 系统日志")
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                                            }
+                                            context.startActivity(Intent.createChooser(send, "分享系统日志"))
+                                        }
+                                        if (shared.isFailure) {
+                                            logger.error("日志", "打开分享面板失败：${shared.exceptionOrNull()?.message ?: "未知原因"}")
+                                            snackbar.showSnackbar("已导出到 ${file.absolutePath}，但无法打开分享面板")
+                                        }
+                                    }.onFailure { error ->
+                                        logger.error("日志", "导出系统日志失败：${error.message ?: error.javaClass.simpleName}")
+                                        snackbar.showSnackbar("导出失败：${error.message ?: "未知错误"}")
+                                    }
+                                }
+                            }
+                        },
+                    )
+                    DlDivider(startPadding = 60.dp)
+                    SettingsRow(
+                        "清除日志缓存",
+                        subtitle = "不影响指令集和运行记录",
+                        leadingIcon = ClearGlyph,
+                        tile = DlTiles.Red,
+                        danger = !stats.isEmpty,
+                        onClick = if (stats.isEmpty) null else {
+                            { clearConfirm = true; logger.user("日志", "打开清除确认") }
+                        },
+                    )
                 }
 
                 DlSectionLabel("外观")
@@ -248,9 +306,10 @@ private fun SettingsRow(
 
 @Composable
 private fun ChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {
+    val audit = LocalInteractionAudit.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = auditedAction(audit, label, "选择选项", onSelect))
             .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -50,15 +50,15 @@ fun formatBytes(bytes: Long): String = when {
 }
 
 /**
- * 本机系统日志：UTF-8 TXT 追加写，单片 2 MiB，总量 100 MiB（含导出副本）。
+ * 本机系统日志：UTF-8 TXT 追加写，单片 80 MiB，总量 400 MiB（超过阈值才分片 / 清理，含导出副本）。
  *
  * 写入走单一 IO 协程与 4096 条缓冲；调用方线程只做一次 trySend，不阻塞蓝牙回调。
  * 导出时先 flush，再把所有分片合并成人类可读 TXT；读不到/半行写入的记录会跳过，不中断导出。
  */
 class SystemLogger(
     private val directory: File,
-    private val maxFileBytes: Long = 2L * 1024 * 1024,
-    private val maxTotalBytes: Long = 100L * 1024 * 1024,
+    private val maxFileBytes: Long = 80L * 1024 * 1024,
+    private val maxTotalBytes: Long = 400L * 1024 * 1024,
     private val clock: () -> Long = System::currentTimeMillis,
     private val appLabel: String = "",
     private val deviceLabel: String = "",
